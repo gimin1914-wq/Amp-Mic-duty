@@ -29,7 +29,7 @@ jobs:
       - name: Node.js 준비 (Firebase CLI 실행용)
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: 서비스 계정 파일 만들기
         env:
