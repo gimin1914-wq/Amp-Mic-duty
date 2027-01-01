@@ -70,7 +70,7 @@ DEFAULT_NOTIFY = {
     "dayBeforeSame": False,
     "hours3": True,
     "hours2": False,
-    "hours1": True,
+    "hours1": False,
 }
 AV_DUTIES = ("audio", "video")
 
@@ -998,15 +998,15 @@ def run_self_test() -> int:
     sun = {"id": "2027-01-10", "date": "2027-01-10", "dayType": "sunday", "startTime": "13:00", "arrivalTime": "12:30",
            "mic1": "강현석", "mic2": "한대교", "audio": "이학남", "video": "강현석"}
 
-    # 1) 기본 설정(하루 전 저녁 · 3시간 전 · 1시간 전 · 도착 30분 전) 오디오 담당
+    # 1) 기본 설정(하루 전 저녁 · 3시간 전) 오디오 담당
     trig = triggers_for(thu, ["audio"], DEFAULT_NOTIFY)
-    check("목요일 오디오 트리거 시각", [t["at"].strftime("%m-%d %H:%M") for t in trig], ["01-06 20:00", "01-07 16:30", "01-07 18:30"])
-    check("목요일 오디오 트리거 종류", [t["types"] for t in trig], [["dayBeforeEvening"], ["hours3"], ["hours1"]])
-    check("같은 시각(18:30) 합침", len([t for t in trig if t["at"].strftime("%H:%M") == "18:30"]), 1)
+    check("목요일 오디오 트리거 시각", [t["at"].strftime("%m-%d %H:%M") for t in trig], ["01-06 20:00", "01-07 16:30"])
+    check("목요일 오디오 트리거 종류", [t["types"] for t in trig], [["dayBeforeEvening"], ["hours3"]])
+    check("기본 설정엔 18:30 없음", len([t for t in trig if t["at"].strftime("%H:%M") == "18:30"]), 0)
 
-    # 2) 이동 마이크 담당은 도착 30분 전 알림 없음
+    # 2) 이동 마이크 담당도 기본 2개 동일
     trig_mic = triggers_for(thu, ["mic1"], DEFAULT_NOTIFY)
-    check("이동 마이크는 도착 30분 전 없음", [t["types"] for t in trig_mic], [["dayBeforeEvening"], ["hours3"], ["hours1"]])
+    check("이동 마이크 기본 2개", [t["types"] for t in trig_mic], [["dayBeforeEvening"], ["hours3"]])
 
     # 3) 일요일 13:00 오디오: 24시간 전(토 13:00), 하루 전 저녁(토 20:00), 3시간 전(10:00), 1시간 전 + 도착 30분 전(12:00)
     all_on = {k: True for k in NOTIFY_ORDER}
@@ -1030,13 +1030,13 @@ def run_self_test() -> int:
 
     # 5) 중복 방지 키
     check("키 형식(하루 전 저녁)", trigger_key(thu, "이학남", trig[0]["at"]), "2027-01-07__이학남__0106-2000")
-    check("키 형식(합친 18:30)", trigger_key(thu, "이학남", trig[2]["at"]), "2027-01-07__이학남__0107-1830")
+    check("키 형식(당일 16:30)", trigger_key(thu, "이학남", trig[1]["at"]), "2027-01-07__이학남__0107-1630")
 
     # 6) 발송 창(window) 경계: 예정 시각 ~ +허용 지연(분) 안에서만
     users = {
-        "이학남": {"name": "이학남", "status": "approved", "notify": dict(DEFAULT_NOTIFY), "fcmTokens": []},
-        "강현석": {"name": "강현석", "status": "approved", "notify": dict(DEFAULT_NOTIFY), "fcmTokens": []},
-        "대기자": {"name": "대기자", "status": "pending", "notify": dict(DEFAULT_NOTIFY), "fcmTokens": []},
+        "이학남": {"name": "이학남", "status": "approved", "notify": {**DEFAULT_NOTIFY, "hours1": True}, "fcmTokens": []},
+        "강현석": {"name": "강현석", "status": "approved", "notify": {**DEFAULT_NOTIFY, "hours1": True}, "fcmTokens": []},
+        "대기자": {"name": "대기자", "status": "pending", "notify": {**DEFAULT_NOTIFY, "hours1": True}, "fcmTokens": []},
     }
     assignments = [thu, {**sun, "mic1": "대기자"}]
     t_3h = dt.datetime(2027, 1, 7, 16, 30, tzinfo=KST)
