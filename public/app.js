@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.8.1';
+  var APP_VERSION = '1.8.2';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -708,7 +708,6 @@
       }
       render(opts.fromCache ? { keepScroll: true } : undefined);
       if (state.focusDate) scrollToFocusDate();
-      if (!opts.silent) toast(state.user.name + '으로 로그인했습니다.', 'ok');
       saveCacheSoon();
       ensureRealtime();
     });
@@ -1547,10 +1546,7 @@
         '<div class="status-tile"><div class="st-label">다음 알림</div><div class="st-value ' + nextAlertCls + '">' + esc(nextAlertText) + '</div></div>' +
       '</div>' +
       '<div class="btn-row" style="margin-top:12px">' +
-        '<button type="button" class="btn btn-primary' + ((!enabled && state.highlightEnablePush) ? ' is-orange-orbit' : '') + '" data-action="enable-push" id="btn-enable-push">' + (enabled ? '알림 다시 연결' : '알림 켜기') +
-          ((!enabled && state.highlightEnablePush)
-            ? '<svg class="btn-orbit-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><rect class="btn-orbit-rect" x="1.5" y="1.5" width="97" height="97" rx="18" ry="18" pathLength="100"/></svg>'
-            : '') + '</button>' +
+        '<button type="button" class="btn btn-primary' + ((!enabled && state.highlightEnablePush) ? ' is-orange-orbit' : '') + '" data-action="enable-push" id="btn-enable-push">' + (enabled ? '알림 다시 연결' : '알림 켜기') + '</button>' +
         '<button type="button" class="btn btn-secondary" data-action="send-test" id="btn-send-test">테스트 알림 보내기</button>' +
       '</div>' +
       (sup.perm === 'denied' ? '<div class="warn-box" style="margin-top:10px"><b>알림이 차단되어 있습니다.</b> 브라우저(또는 아이폰 설정 → 알림 → 앰프/마이크 임명)에서 이 사이트의 알림을 허용으로 바꾼 뒤 다시 시도해 주세요.</div>' : '') +
@@ -1958,7 +1954,35 @@
         try { acctEl.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
       }
     }
-    if (state.highlightEnablePush) state.highlightEnablePush = false;
+    if (state.highlightEnablePush) {
+      state.highlightEnablePush = false;
+      var orbitBtn = document.getElementById('btn-enable-push');
+      if (orbitBtn && orbitBtn.classList.contains('is-orange-orbit') && typeof orbitBtn.getBoundingClientRect === 'function') {
+        var r = orbitBtn.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          var cs = window.getComputedStyle ? window.getComputedStyle(orbitBtn) : null;
+          var br = cs ? parseFloat(cs.borderTopLeftRadius) || 12 : 12;
+          var pad = 3, w = Math.round(r.width + pad * 2), h = Math.round(r.height + pad * 2);
+          var ns = 'http://www.w3.org/2000/svg';
+          var svg = document.createElementNS(ns, 'svg');
+          svg.setAttribute('class', 'btn-orbit-svg');
+          svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+          svg.setAttribute('aria-hidden', 'true');
+          var rect = document.createElementNS(ns, 'rect');
+          rect.setAttribute('class', 'btn-orbit-rect');
+          rect.setAttribute('x', '1.5');
+          rect.setAttribute('y', '1.5');
+          rect.setAttribute('width', String(w - 3));
+          rect.setAttribute('height', String(h - 3));
+          var rx = Math.min((h - 3) / 2, br + 1.5);
+          rect.setAttribute('rx', String(rx));
+          rect.setAttribute('ry', String(rx));
+          rect.setAttribute('pathLength', '100');
+          svg.appendChild(rect);
+          orbitBtn.appendChild(svg);
+        }
+      }
+    }
   }
 
   function safeScrollTo(y) { try { if (typeof window.scrollTo === 'function') window.scrollTo(0, y); } catch (e) {} }
