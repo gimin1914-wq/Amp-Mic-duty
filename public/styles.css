@@ -877,10 +877,22 @@ table { border-collapse: collapse; width: 100%; }
 .duty-table td.name-cell.empty { color: var(--text-muted); opacity: 0.5; font-weight: 500; }
 .duty-table tr.row-special td { background: color-mix(in srgb, var(--special-soft) 55%, transparent); }
 .duty-table tr.row-special td.name-cell.me { background: var(--highlight); }
-.duty-table tr.row-today td { box-shadow: inset 0 0 0 1.5px var(--primary); }
-.duty-table tr.row-today td:first-child { border-radius: 10px 0 0 10px; }
-.duty-table tr.row-today td:last-child { border-radius: 0 10px 10px 0; }
-.duty-table tr.row-today td.name-cell.me { box-shadow: inset 0 0 0 1.5px var(--primary); }
+/* v1.8.9: 오늘 행 — 칸마다 끊기지 않는 하나의 매끄러운 라운드 캡슐 테두리 */
+.duty-table tr.row-today td {
+  border-top: 1.5px solid var(--primary);
+  border-bottom: 1.5px solid var(--primary);
+  box-shadow: none;
+  background: color-mix(in srgb, var(--primary-soft) 28%, transparent);
+}
+.duty-table tr.row-today td:first-child {
+  border-left: 1.5px solid var(--primary);
+  border-radius: 12px 0 0 12px;
+}
+.duty-table tr.row-today td:last-child {
+  border-right: 1.5px solid var(--primary);
+  border-radius: 0 12px 12px 0;
+}
+.duty-table tr.row-today td.name-cell.me { box-shadow: none; border-radius: 0; }
 .duty-table tr.row-past td { opacity: 0.62; }
 .duty-table tr[hidden] { display: none; }
 /* v1.5.1: 내 임명 셀 — 네온 글로우 제거. 담백한 단색 면 + 1px 정갈한 보더 + 12px 라운드 + 작은 ● 내 임명 태그 */
@@ -908,6 +920,18 @@ table { border-collapse: collapse; width: 100%; }
 .duty-table tr td.name-cell.me.is-audio .me-tag { background: var(--me-audio-tag-bg); color: var(--me-audio-tag-fg); }
 .duty-table tr td.name-cell.me.is-video .me-tag { background: var(--me-video-tag-bg); color: var(--me-video-tag-fg); }
 .duty-table tr td.name-cell.me.is-mic .me-tag { background: var(--me-mic-tag-bg); color: var(--me-mic-tag-fg); }
+/* v1.8.9: 오늘 행 안의 내 임명 셀 — 바깥 파란 행 테두리와 겹치지 않게 내부 보더·모서리 정리 */
+.duty-table tr.row-today td.name-cell.me.is-audio,
+.duty-table tr.row-today td.name-cell.me.is-video,
+.duty-table tr.row-today td.name-cell.me.is-mic {
+  box-shadow: none;
+  border-radius: 0;
+}
+.duty-table tr.row-today td.name-cell.me.is-audio:last-child,
+.duty-table tr.row-today td.name-cell.me.is-video:last-child,
+.duty-table tr.row-today td.name-cell.me.is-mic:last-child {
+  border-radius: 0 10px 10px 0;
+}
 .legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 4px 0; font-size: 0.76rem; color: var(--text-muted); }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend .sw { width: 12px; height: 12px; border-radius: 4px; display: inline-block; border: 1px solid var(--border); }
