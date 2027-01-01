@@ -723,8 +723,7 @@
         '<div class="brand"><img class="brand-logo" src="icons/icon-192.png" alt="">' +
           '<div class="brand-text"><div class="brand-title">앰프/마이크 임명</div>' +
           '<div class="brand-sub">2027 · 오디오·비디오 · 이동 마이크</div></div></div>' +
-        '<div class="topbar-right">' + modeBadgeHtml() +
-          '<span class="user-pill" title="로그인한 이름">' + esc(state.user.name) + '</span>' +
+            '<span class="user-pill" title="로그인한 이름">' + esc(state.user.name) + '</span>' +
         '</div>' +
       '</div></header>';
   }
