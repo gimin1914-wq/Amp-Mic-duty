@@ -771,9 +771,9 @@ img { max-width: 100%; }
 .assign-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 7px; }
 .assign-foot .assign-duties { margin-top: 0; flex: 1; min-width: 0; }
 .assign-help-btn {
-  flex: none; height: 32px; min-height: 32px; padding: 0 11px; border: 0; border-radius: 10px;
-  background: var(--role-audio-bg); color: var(--role-audio-fg);
-  font: inherit; font-size: 0.78rem; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap;
+  flex: none; height: 32px; min-height: 32px; padding: 0 11px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-2); color: var(--text-muted);
+  font: inherit; font-size: 0.76rem; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap;
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
   transition: transform 0.08s ease, opacity 0.15s ease;
 }
