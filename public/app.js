@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.8.4';
+  var APP_VERSION = '1.8.5';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -3341,6 +3341,23 @@
   // v1.7.3: 로그인 아이디에 완성형 한글 3글자 입력이 끝나면 비밀번호 칸으로 자동 이동
   // v1.7.5: 신규 등록 요청의 이름(3글자) → 비밀번호(4자 이상, 입력 멈춤 1초) → 비밀번호 확인 자동 이동
   var regPwTimer = null;
+  var nameJumpTimer = null;
+  function scheduleNameAdvance(input, ev) {
+    if (nameJumpTimer) { clearTimeout(nameJumpTimer); nameJumpTimer = null; }
+    if (!input) return;
+    var val = (input.value || '').trim();
+    if (val.length < 3) { delete input.dataset.autoJumped; return; }
+    if (input.dataset.autoJumped === '1') return;
+    if (/^[가-힣]{3}$/.test(val)) {
+      var snap = val;
+      nameJumpTimer = setTimeout(function () {
+        nameJumpTimer = null;
+        if (document.activeElement === input && (input.value || '').trim() === snap) {
+          maybeAdvanceLoginPw(input, ev);
+        }
+      }, 800);
+    }
+  }
   function maybeAdvanceLoginPw(input, ev) {
     if (!input) return;
     var nextId = input.id === 'login-name' ? 'login-pw' : (input.id === 'reg-name' ? 'reg-pw' : '');
@@ -3360,17 +3377,9 @@
     var t = ev.target;
     if (!t) return;
     if (t.id === 'excel-text') { excelState().text = t.value; return; }
-    if ((t.id === 'login-name' || t.id === 'reg-name') && !ev.isComposing) {
-      var val = (t.value || '').trim();
-      if (val.length < 3) { delete t.dataset.autoJumped; return; }
-      if (/^[가-힣]{3}$/.test(val)) {
-        var snap = val;
-        setTimeout(function () {
-          if (document.activeElement === t && (t.value || '').trim() === snap) {
-            maybeAdvanceLoginPw(t, ev);
-          }
-        }, 180);
-      }
+    if (t.id === 'login-name' || t.id === 'reg-name') {
+      if (nameJumpTimer) { clearTimeout(nameJumpTimer); nameJumpTimer = null; }
+      if (!ev.isComposing) scheduleNameAdvance(t, ev);
       return;
     }
     if (t.id === 'reg-pw' || t.id === 'reg-pw2') {
@@ -3571,7 +3580,7 @@
     document.addEventListener('change', handleChange);
     document.addEventListener('input', handleInput);
     document.addEventListener('compositionend', function (ev) {
-      if (ev.target && (ev.target.id === 'login-name' || ev.target.id === 'reg-name')) maybeAdvanceLoginPw(ev.target, ev);
+      if (ev.target && (ev.target.id === 'login-name' || ev.target.id === 'reg-name')) scheduleNameAdvance(ev.target, ev);
     });
     if ('serviceWorker' in navigator) {
       try { navigator.serviceWorker.addEventListener('message', handleSwMessage); } catch (e) {}
