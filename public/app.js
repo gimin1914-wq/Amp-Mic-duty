@@ -11,10 +11,13 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.5.4';
+  var APP_VERSION = '1.5.5';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
+  var CACHE_KEY = 'cda_cache_v1'; // v1.5.5: Stale-While-Revalidate 즉시 표시 캐시 (Firebase 모드 · 로그인 세션 전용)
+  var CACHE_MAX_ASSIGNMENTS = 1200;
+  var CACHE_MAX_LOGS = 25;
   var THEME_KEY = 'cda_theme_v1'; // 화면 테마: 'light' | 'dark' 저장, 없으면 'system'(기기 설정 따름)
   var KST_OFFSET_MS = 9 * 3600 * 1000;
   var HOUR_MS = 3600 * 1000;
@@ -629,23 +632,55 @@
   }
   function clearSession() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} }
 
+  // 세션·캐시·구독을 모두 비우고 로그인 화면 상태로 되돌립니다 (로그아웃 · 세션 만료 공용)
+  function resetSessionState() {
+    stopRealtime();
+    clearCache();
+    clearSession();
+    state.user = null;
+    state.users = [];
+    state.sentLogs = [];
+    state.excel = null; // 로그아웃 시 엑셀 일괄 등록 입력값도 비움
+    state.adminOpenMonths = {}; // v1.5.4: 로그아웃 시 월별 명단 펼침 상태 초기화
+    state.pendingCount = 0;
+    state.focusDate = null;
+    state.authView = 'login';
+    state.tab = 'my';
+    state.accountAnchor = false;
+  }
+
   function startSession(user, opts) {
     opts = opts || {};
     state.user = publicUser(user);
     writeSession(user.name, user.passwordHash);
-    state.users = [];
-    state.pendingCount = 0;
+    if (!opts.fromCache) {
+      state.users = [];
+      state.sentLogs = [];
+      state.pendingCount = 0;
+    }
     state.tableFilter = '';
     if (!opts.silent) state.tab = 'my';
     applyUrlParams();
     var jobs = [];
     if (state.user.role === 'admin') jobs.push(loadAdminData());
     else jobs.push(Promise.resolve());
-    if (MODE === 'firebase') jobs.push(setupForegroundMessaging());
+    if (MODE === 'firebase') {
+      // v1.5.5: 메시징은 로그인 후 백그라운드에서 지연 로드·연결 — 첫 화면 표시를 막지 않습니다.
+      jobs.push(setupForegroundMessaging());
+      ensureMessagingSdk().then(function () { return setupForegroundMessaging(); }).catch(function () {});
+    }
     return Promise.all(jobs).then(function () {
-      render();
+      if (opts.fromCache && opts.prevSig && opts.prevSig === snapshotSignature()) {
+        // v1.5.5: 캐시로 그린 화면과 내용이 똑같으면 다시 그리지 않습니다 (스크롤·포커스 유지)
+        saveCacheNow();
+        ensureRealtime();
+        return;
+      }
+      render(opts.fromCache ? { keepScroll: true } : undefined);
       if (state.focusDate) scrollToFocusDate();
       if (!opts.silent) toast(state.user.name + '으로 로그인했습니다.', 'ok');
+      saveCacheSoon();
+      ensureRealtime();
     });
   }
 
@@ -661,18 +696,9 @@
       }
       if (patch) tasks.push(store.updateUser(u.name, patch).catch(function () {}));
     }
+    stopRealtime(); // v1.5.5: 실시간 구독 해제
     return Promise.all(tasks).then(function () {
-      clearSession();
-      state.user = null;
-      state.users = [];
-      state.sentLogs = [];
-      state.excel = null; // 로그아웃 시 엑셀 일괄 등록 입력값도 비움
-      state.adminOpenMonths = {}; // v1.5.4: 로그아웃 시 월별 명단 펼침 상태 초기화
-      state.pendingCount = 0;
-      state.focusDate = null;
-      state.authView = 'login';
-      state.tab = 'my';
-      state.accountAnchor = false;
+      resetSessionState(); // v1.5.5: 로그아웃 시 세션과 함께 즉시 표시 캐시도 삭제 (개인정보 보호)
       render();
       toast('로그아웃했습니다.');
     });
@@ -682,23 +708,268 @@
    * 7. 데이터 불러오기
    * ========================================================================= */
   function reloadAssignments() {
+    if (!store) return Promise.resolve(state.assignments);
     return store.listAssignments().then(function (list) {
       list.sort(function (a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); });
       state.assignments = list;
+      saveCacheSoon();
       return list;
     });
   }
   function loadAdminData() {
     if (!state.user || state.user.role !== 'admin') { state.users = []; state.pendingCount = 0; return Promise.resolve(); }
+    if (!store) return Promise.resolve();
     return Promise.all([store.listUsers(), store.listSentLogs(40)]).then(function (res) {
       state.users = res[0].sort(function (a, b) {
         return (a.createdAt || 0) - (b.createdAt || 0) || String(a.name).localeCompare(String(b.name), 'ko');
       });
       state.sentLogs = res[1];
       state.pendingCount = state.users.filter(function (u) { return u.status === 'pending'; }).length;
+      saveCacheSoon();
     }).catch(function (e) {
       console.warn('관리자 데이터 불러오기 실패', e);
     });
+  }
+
+  /* =========================================================================
+   * 7-1. 즉시 표시 캐시 — Stale-While-Revalidate (v1.5.5)
+   *   · Firebase 모드에서 로그인 세션이 있으면 마지막 스냅샷을 localStorage('cda_cache_v1')에 저장합니다.
+   *   · 다음에 앱을 열 때 Firebase SDK 로드·Firestore 첫 응답을 기다리지 않고 이 캐시로 먼저 그립니다.
+   *   · 뒤에서 SDK → Firestore → onSnapshot 최신 데이터가 도착하면 조용히 화면과 캐시를 갱신합니다.
+   *   · passwordHash · salt · FCM 토큰 같은 인증 비밀값은 캐시에 넣지 않습니다 (표시에 필요한 최소 필드만).
+   *   · 로그아웃 · 세션 만료 시 즉시 삭제합니다.
+   * ========================================================================= */
+  var cacheSaveTimer = null;
+
+  function byDateAsc(a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); }
+
+  function readCache() {
+    var raw = null;
+    try { raw = localStorage.getItem(CACHE_KEY); } catch (e) { return null; }
+    if (!raw) return null;
+    var c = null;
+    try { c = JSON.parse(raw); } catch (e) { return null; }
+    if (!c || typeof c !== 'object' || c.v !== 1 || c.mode !== 'firebase') return null;
+    if (!c.session || !c.session.name || !c.user || c.user.name !== c.session.name) return null;
+    if (!Array.isArray(c.assignments)) c.assignments = [];
+    if (!Array.isArray(c.users)) c.users = [];
+    if (!Array.isArray(c.sentLogs)) c.sentLogs = [];
+    return c;
+  }
+
+  function clearCache() {
+    if (cacheSaveTimer) { clearTimeout(cacheSaveTimer); cacheSaveTimer = null; }
+    try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
+  }
+
+  // 캐시에는 화면 표시에 필요한 최소 필드만 (passwordHash · salt · fcmTokens 제외)
+  function cacheUserForDisplay(u) {
+    if (!u || !u.name) return null;
+    return {
+      name: u.name,
+      role: u.role === 'admin' ? 'admin' : 'member',
+      status: u.status || 'approved',
+      notify: normalizeSettings(u.notify),
+      mustChangePassword: !!u.mustChangePassword,
+      localPush: !!u.localPush,
+      createdAt: u.createdAt || 0,
+      approvedAt: u.approvedAt || 0,
+      fcmCount: Array.isArray(u.fcmTokens) ? u.fcmTokens.length : (u.fcmCount || 0)
+    };
+  }
+  function cacheUserRowForAdmin(u) {
+    if (!u || !u.name) return null;
+    return {
+      name: u.name,
+      role: u.role === 'admin' ? 'admin' : 'member',
+      status: u.status || 'member',
+      mustChangePassword: !!u.mustChangePassword,
+      localPush: !!u.localPush,
+      createdAt: u.createdAt || 0,
+      approvedAt: u.approvedAt || 0,
+      fcmCount: Array.isArray(u.fcmTokens) ? u.fcmTokens.length : (u.fcmCount || 0)
+    };
+  }
+  function cacheLogRow(l) {
+    return {
+      sentAtMs: l.sentAtMs || 0, kind: l.kind || '', name: l.name || '', date: l.date || '',
+      duties: l.duties || '', types: l.types || '', ok: !!l.ok, status: l.status || '',
+      reason: l.reason || '', title: l.title || ''
+    };
+  }
+  function userFromCache(cu) {
+    var u = publicUser({
+      name: cu.name,
+      role: cu.role === 'admin' ? 'admin' : 'member',
+      status: cu.status || 'approved',
+      notify: cu.notify,
+      mustChangePassword: !!cu.mustChangePassword,
+      localPush: !!cu.localPush,
+      createdAt: cu.createdAt || 0,
+      approvedAt: cu.approvedAt || 0,
+      fcmTokens: []
+    });
+    if (cu.fcmCount) u._cachedFcmCount = cu.fcmCount; // 표시용('알림 켜짐') — 실제 데이터가 오면 대체됩니다
+    return u;
+  }
+
+  function buildCachePayload() {
+    if (MODE !== 'firebase' || !state.user) return null;
+    var sess = readSession();
+    if (!sess || !sess.name || sess.name !== state.user.name) return null;
+    var isAdmin = state.user.role === 'admin';
+    return {
+      v: 1,
+      mode: 'firebase',
+      session: { name: sess.name, pwTag: sess.pwTag || '' },
+      user: cacheUserForDisplay(state.user),
+      assignments: (state.assignments || []).slice(0, CACHE_MAX_ASSIGNMENTS),
+      users: isAdmin ? (state.users || []).map(cacheUserRowForAdmin).filter(Boolean) : [],
+      sentLogs: isAdmin ? (state.sentLogs || []).slice(0, CACHE_MAX_LOGS).map(cacheLogRow) : [],
+      updatedAt: Date.now()
+    };
+  }
+  function saveCacheNow() {
+    if (cacheSaveTimer) { clearTimeout(cacheSaveTimer); cacheSaveTimer = null; }
+    if (MODE !== 'firebase' || !state.user) return;
+    try {
+      var payload = buildCachePayload();
+      if (payload) localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
+    } catch (e) { /* 저장 공간 부족 등은 무시 — 캐시는 없으면 새로 받으면 됩니다 */ }
+  }
+  function saveCacheSoon() {
+    if (MODE !== 'firebase' || !state.user) return;
+    if (cacheSaveTimer) return;
+    cacheSaveTimer = setTimeout(function () { cacheSaveTimer = null; saveCacheNow(); }, 250);
+  }
+
+  // 앱 시작 시 캐시로 즉시 화면 그리기 — Firebase SDK · Firestore 응답을 기다리지 않습니다.
+  function tryRestoreFromCache() {
+    if (!isFirebaseConfigReady(window.FIREBASE_CONFIG)) return false;
+    var sess = readSession();
+    if (!sess || !sess.name) return false;
+    var c = readCache();
+    if (!c) return false;
+    if (c.session.name !== sess.name || String(c.session.pwTag || '') !== String(sess.pwTag || '')) {
+      clearCache(); // 다른 계정/바뀐 비밀번호의 옛 캐시는 버립니다
+      return false;
+    }
+    MODE = 'firebase';
+    state.user = userFromCache(c.user);
+    state.assignments = c.assignments.filter(function (a) { return a && a.id && a.date; }).map(clone).sort(byDateAsc);
+    state.users = state.user.role === 'admin' ? c.users.filter(function (u) { return u && u.name; }).map(clone) : [];
+    state.sentLogs = state.user.role === 'admin' ? c.sentLogs.map(clone) : [];
+    state.pendingCount = state.users.filter(function (u) { return u.status === 'pending'; }).length;
+    state.tableFilter = '';
+    state.authView = 'login';
+    applyUrlParams();
+    state.urlParamsApplied = false; // 세션이 확인되면 startSession 이 URL 파라미터를 다시 적용할 수 있게 둡니다
+    render();
+    if (state.focusDate) scrollToFocusDate();
+    return true;
+  }
+
+  /* =========================================================================
+   * 7-2. 실시간 구독 (Firebase 모드 · onSnapshot) — v1.5.5
+   *   · 임명표 · 사용자 · 발송 로그가 바뀌면 Firestore 가 곧바로 밀어 주므로 새로고침 없이 조용히 갱신합니다.
+   *   · 받은 목록은 캐시에 저장하고, 내용이 그대로면 다시 그리지 않아 스크롤 · 포커스가 튀지 않습니다.
+   * ========================================================================= */
+  var realtime = { unsubs: [], active: false };
+
+  function assignmentSigList(list) {
+    return (list || []).map(function (a) {
+      return [a.id, a.date, a.dayType || '', a.startTime || '', a.arrivalTime || '', a.mic1 || '', a.mic2 || '', a.audio || '', a.video || '', a.isSpecialDay ? 1 : 0, a.note || ''].join('|');
+    }).join('\n');
+  }
+  function userSigList(list) {
+    return (list || []).map(function (u) {
+      return [u.name, u.role || '', u.status || '', u.mustChangePassword ? 1 : 0, u.localPush ? 1 : 0, u.createdAt || 0, u.approvedAt || 0, Array.isArray(u.fcmTokens) ? u.fcmTokens.length : (u.fcmCount || 0)].join('|');
+    }).join('\n');
+  }
+  function logSigList(list) {
+    return (list || []).map(function (l) {
+      return [l.sentAtMs || 0, l.kind || '', l.name || '', l.date || '', l.duties || '', l.types || '', l.ok ? 1 : 0, l.status || '', l.reason || '', l.title || ''].join('|');
+    }).join('\n');
+  }
+  function snapshotSignature() {
+    if (!state.user) return '';
+    try {
+      return JSON.stringify({
+        u: [state.user.name, state.user.role, state.user.status, state.user.mustChangePassword ? 1 : 0,
+            normalizeSettings(state.user.notify), state.user._cachedFcmCount || (state.user.fcmTokens || []).length],
+        a: assignmentSigList(state.assignments),
+        us: userSigList(state.users),
+        l: logSigList(state.sentLogs),
+        t: state.tab
+      });
+    } catch (e) { return ''; }
+  }
+
+  function stopRealtime() {
+    (realtime.unsubs || []).forEach(function (fn) { try { fn(); } catch (e) {} });
+    realtime.unsubs = [];
+    realtime.active = false;
+  }
+
+  function realtimeApplyAssignments(list) {
+    list.sort(byDateAsc);
+    if (assignmentSigList(list) === assignmentSigList(state.assignments)) return; // 같은 내용 → 그리지 않음
+    state.assignments = list;
+    saveCacheSoon();
+    if (state.user) render({ keepScroll: true });
+  }
+  function realtimeApplyUsers(list) {
+    if (!state.user || state.user.role !== 'admin') return;
+    list.sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0) || String(a.name).localeCompare(String(b.name), 'ko'); });
+    if (userSigList(list) === userSigList(state.users)) return;
+    state.users = list;
+    state.pendingCount = list.filter(function (u) { return u.status === 'pending'; }).length;
+    saveCacheSoon();
+    render({ keepScroll: true });
+  }
+  function realtimeApplyLogs(list) {
+    if (!state.user || state.user.role !== 'admin') return;
+    list.sort(function (a, b) { return (b.sentAtMs || 0) - (a.sentAtMs || 0); });
+    if (logSigList(list) === logSigList(state.sentLogs)) return;
+    state.sentLogs = list.slice(0, 40);
+    saveCacheSoon();
+    render({ keepScroll: true });
+  }
+
+  function ensureRealtime() {
+    if (MODE !== 'firebase' || !store || !state.user) return;
+    var db = store.db;
+    if (!db || typeof db.collection !== 'function') return;
+    if (realtime.unsubs.length) return; // 이미 구독 중
+
+    function watch(label, ref, onDocs) {
+      if (!ref || typeof ref.onSnapshot !== 'function') return false;
+      try {
+        var unsub = ref.onSnapshot(function (snap) {
+          var list = [];
+          snap.forEach(function (doc) {
+            var d = doc.data() || {};
+            d.id = d.id || doc.id;
+            list.push(d);
+          });
+          try { onDocs(list); } catch (e) { console.warn('[realtime] 반영 실패: ' + label, e); }
+        }, function (err) {
+          console.warn('[realtime] ' + label + ' 구독 오류', err);
+        });
+        if (typeof unsub === 'function') { realtime.unsubs.push(unsub); return true; }
+      } catch (e) { console.warn('[realtime] ' + label + ' 구독 실패', e); }
+      return false;
+    }
+
+    var any = false;
+    any = watch('assignments', db.collection('assignments'), realtimeApplyAssignments) || any;
+    if (state.user.role === 'admin') {
+      any = watch('users', db.collection('users'), realtimeApplyUsers) || any;
+      try {
+        any = watch('sentLogs', db.collection('sentLogs').orderBy('sentAtMs', 'desc').limit(40), realtimeApplyLogs) || any;
+      } catch (e) { /* orderBy/limit 미지원 환경은 건너뜀 */ }
+    }
+    if (any) realtime.active = true;
   }
 
   /* =========================================================================
@@ -722,8 +993,9 @@
       '<header class="topbar"><div class="topbar-inner">' +
         '<div class="brand"><img class="brand-logo" src="icons/icon-192.png" alt="">' +
           '<div class="brand-text"><div class="brand-title">앰프/마이크 임명</div>' +
-               '<div class="brand-sub">2027 · 오디오·비디오 · 이동 마이크</div></div></div>' +
-            '<span class="user-pill" title="로그인한 이름">' + esc(state.user.name) + '</span>' +
+          '<div class="brand-sub">2027 · 오디오·비디오 · 이동 마이크</div></div></div>' +
+        '<div class="topbar-right">' + modeBadgeHtml() +
+          '<span class="user-pill" title="로그인한 이름">' + esc(state.user.name) + '</span>' +
         '</div>' +
       '</div></header>';
   }
@@ -1186,7 +1458,7 @@
   }
   function pushEnabledForUser() {
     if (!state.user) return false;
-    if (MODE === 'firebase') return !!(state.user.fcmTokens && state.user.fcmTokens.length);
+    if (MODE === 'firebase') return !!((state.user.fcmTokens && state.user.fcmTokens.length) || state.user._cachedFcmCount);
     return !!state.user.localPush;
   }
 
@@ -1405,7 +1677,7 @@
     if (!registered.length) html += '<p class="muted small" style="margin:0">등록된 사용자가 없습니다.</p>';
     html += registered.map(function (u) {
       var isSelf = u.name === state.user.name;
-      var tokens = Array.isArray(u.fcmTokens) ? u.fcmTokens.length : 0;
+      var tokens = Array.isArray(u.fcmTokens) ? u.fcmTokens.length : (u.fcmCount || 0);
       var sub = '가입 ' + fmtDateTime(u.createdAt) + (u.approvedAt ? ' · 승인 ' + fmtDateTime(u.approvedAt) : '') +
         ' · ' + (MODE === 'firebase' ? ('알림 기기 ' + tokens + '대') : (u.localPush ? '알림 켜짐' : '알림 꺼짐'));
       var actions = '';
@@ -1681,14 +1953,18 @@
     return 'web';
   }
 
+  var scriptLoads = {}; // v1.5.5: 같은 스크립트를 두 번 불러오지 않도록 진행 중인 로드를 공유합니다.
   function loadScript(src) {
-    return new Promise(function (resolve, reject) {
+    if (scriptLoads[src]) return scriptLoads[src];
+    var p = new Promise(function (resolve, reject) {
       var s = document.createElement('script');
       s.src = src; s.async = false;
       s.onload = function () { resolve(); };
-      s.onerror = function () { reject(new Error('스크립트를 불러오지 못했습니다: ' + src)); };
+      s.onerror = function () { delete scriptLoads[src]; reject(new Error('스크립트를 불러오지 못했습니다: ' + src)); };
       document.head.appendChild(s);
     });
+    scriptLoads[src] = p;
+    return p;
   }
 
   function ensureMessagingSdk() {
@@ -1745,6 +2021,8 @@
       return store.updateUser(state.user.name, { fcmTokens: tokens }).then(function () {
         // 서버에서 병합된 결과가 아니라 우리가 보낸 배열이 최종값임
         state.user.fcmTokens = tokens;
+        try { delete state.user._cachedFcmCount; } catch (e) {}
+        saveCacheSoon();
         return setupForegroundMessaging();
       });
     });
@@ -1848,6 +2126,7 @@
     if (!current) return setMsg('현재 비밀번호를 입력해 주세요.', false);
     if (!next || next.length < 4) return setMsg('새 비밀번호는 4자 이상으로 정해 주세요.', false);
     if (next !== next2) return setMsg('새 비밀번호와 확인이 서로 다릅니다.', false);
+    if (!store) { setMsg('서버에 연결 중입니다. 잠시 후 다시 시도해 주세요.', false); return; }
     if (btn) btn.disabled = true;
     return store.getUser(state.user.name).then(function (fresh) {
       if (!fresh) throw new Error('계정을 찾을 수 없습니다.');
@@ -1858,6 +2137,7 @@
           return store.updateUser(state.user.name, { passwordHash: hash, salt: salt, mustChangePassword: false, passwordChangedAt: Date.now() }).then(function () {
             state.user.mustChangePassword = false;
             writeSession(state.user.name, hash);
+            saveCacheSoon(); // v1.5.5: 세션 태그(pwTag)가 바뀌었으니 캐시도 새 값으로 갱신
             if (btn) btn.disabled = false;
             setMsg('비밀번호를 변경했습니다.', true);
             form.querySelector('[name="current"]').value = '';
@@ -2138,6 +2418,7 @@
     nextNotify[key] = !!value;
     state.user.notify = nextNotify;
     return store.updateUser(state.user.name, { notify: nextNotify }).then(function () {
+      saveCacheSoon();
       toast('알림 설정을 저장했습니다.', 'ok');
       if (state.tab === 'notify') render({ keepScroll: true });
     }).catch(function (e) {
@@ -2760,6 +3041,8 @@
       render({ keepScroll: true });
       return;
     }
+    // v1.5.5: 캐시 화면을 먼저 보여 주는 중 — 서버 연결이 끝나기 전에는 서버가 필요한 동작을 잠시 미룹니다.
+    if (!store) { toast('서버에 연결 중입니다. 잠시 후 다시 눌러 주세요.', 'err'); return; }
     if (action === 'enable-push') { enablePush(); return; }
     if (action === 'send-test') { sendTestNotification(); return; }
     if (action === 'modal-cancel') { resolveConfirm(false); return; }
@@ -2882,6 +3165,20 @@
     });
   }
 
+  /* v1.5.5: 첫 방문에서도 Firebase SDK 3개를 서비스 워커 캐시(cda-sdk-10.12.2)에 담아 두어
+   *         두 번째 접속부터는 네트워크를 기다리지 않고 바로 꺼내 쓰게 합니다.
+   *         (서비스 워커가 페이지를 제어한 뒤에만 캐시에 들어가므로 controllerchange 에서도 다시 시도) */
+  var sdkWarmed = false;
+  function warmSdkCache() {
+    if (sdkWarmed || MODE !== 'firebase') return;
+    if (typeof navigator === 'undefined' || !navigator.serviceWorker || typeof fetch !== 'function') return;
+    if (!navigator.serviceWorker.controller) return; // 아직 SW 가 페이지를 제어하지 않으면 다음 기회에
+    sdkWarmed = true;
+    ['firebase-app-compat.js', 'firebase-firestore-compat.js', 'firebase-messaging-compat.js'].forEach(function (name) {
+      try { fetch(FIREBASE_SDK + name, { mode: 'no-cors' }).catch(function () {}); } catch (e) {}
+    });
+  }
+
   function initStore() {
     var cfg = window.FIREBASE_CONFIG;
     if (!isFirebaseConfigReady(cfg)) {
@@ -2889,7 +3186,14 @@
       return Promise.resolve(new LocalStore());
     }
     return loadScript(FIREBASE_SDK + 'firebase-app-compat.js').then(function () {
-      return loadScript(FIREBASE_SDK + 'firebase-firestore-compat.js');
+      // v1.5.5: app 이 준비되면 firestore(첫 화면에 필요)와 messaging(알림 — 뒤에서 쓸 것)을
+      //          병렬로 받기 시작합니다. messaging 은 기다리지 않으므로 로그인 화면이 먼저 뜹니다.
+      if (typeof firebase !== 'undefined' && typeof firebase.initializeApp === 'function' && (!firebase.apps || !firebase.apps.length)) {
+        firebase.initializeApp(cfg);
+      }
+      var firestoreP = loadScript(FIREBASE_SDK + 'firebase-firestore-compat.js');
+      ensureMessagingSdk().catch(function () {}); // 병렬 다운로드 시작 (실패해도 무시 — 알림을 켜거나 로그인한 뒤 다시 시도)
+      return firestoreP;
     }).then(function () {
       if (typeof firebase === 'undefined') throw new Error('Firebase SDK를 불러오지 못했습니다.');
       if (!firebase.apps || !firebase.apps.length) firebase.initializeApp(cfg);
@@ -2902,16 +3206,98 @@
     });
   }
 
-  function restoreSession() {
+  function restoreSession(opts) {
+    opts = opts || {};
     var sess = readSession();
-    if (!sess || !sess.name) return Promise.resolve();
+    if (!sess || !sess.name) { clearCache(); return Promise.resolve(); }
     return store.getUser(sess.name).then(function (user) {
       if (user && user.status === 'approved' && user.passwordHash && String(user.passwordHash).slice(0, 12) === sess.pwTag) {
-        return startSession(user, { silent: true });
+        return startSession(user, { silent: true, fromCache: !!opts.fromCache, prevSig: opts.prevSig || null });
       }
-      clearSession();
+      // 세션이 더 이상 유효하지 않음(비밀번호 변경 · 승인 취소 · 삭제 등) → 세션 · 캐시 정리 후 로그인 화면
+      resetSessionState();
+      render();
       return null;
-    }).catch(function () { clearSession(); });
+    });
+  }
+
+  var backendConnecting = false;
+  var reconnectTimer = null;
+  var reconnectAttempts = 0;
+
+  // v1.5.5: Firebase Hosting(또는 설정의 authDomain)으로 서빙 중인지 판단 — 배포된 앱에서만 오류 화면을 보입니다.
+  function isFirebaseHostedOrigin(cfg) {
+    try {
+      var h = String(location.hostname || '').toLowerCase();
+      if (!h) return false;
+      var pid = String((cfg && cfg.projectId) || '').toLowerCase();
+      var ad = String((cfg && cfg.authDomain) || '').toLowerCase();
+      return (!!pid && (h === pid + '.web.app' || h === pid + '.firebaseapp.com')) || (!!ad && h === ad);
+    } catch (e) { return false; }
+  }
+
+  // v1.5.5: Firebase 설정은 있지만 SDK·Firestore 에 닿지 못하는 미리보기 환경
+  //         (예: 네트워크가 막힌 미니앱 화면)에서는 오류 화면 대신 로컬 테스트 모드로 엽니다.
+  function bootLocalPreview() {
+    MODE = 'local';
+    FIREBASE_CFG = null;
+    clearCache();
+    store = new LocalStore();
+    return store.init().then(function () {
+      return reloadAssignments();
+    }).then(function () {
+      return restoreSession({});
+    }).then(function () {
+      if (!state.user) render();
+    }).catch(function (err) {
+      console.error('로컬 미리보기 부팅 실패', err);
+      renderBootError(err);
+    });
+  }
+
+  function connectBackend(fromCache, prevSig) {
+    if (backendConnecting) return Promise.resolve();
+    backendConnecting = true;
+    var initP = initStore();
+    if (!isFirebaseHostedOrigin(window.FIREBASE_CONFIG)) {
+      // v1.5.5: 미리보기(미니앱)처럼 네트워크가 막힌 곳에서 스크립트 응답이 아예 없을 때도
+      //         오래 기다리지 않고 로컬 테스트 모드로 대체할 수 있게 시간 제한을 둘니다.
+      initP = Promise.race([initP, new Promise(function (_, reject) {
+        setTimeout(function () { reject(new Error('Firebase SDK 응답 시간 초과')); }, 4000);
+      })]);
+    }
+    return initP.then(function (s) {
+      store = s;
+      MODE = s.mode;
+      try { localStorage.setItem('cda_last_mode', MODE); } catch (e) {}
+      if (MODE !== 'firebase') clearCache(); // 로컬 테스트 모드에서는 캐시를 쓰지 않습니다
+      return store.init();
+    }).then(function () {
+      return reloadAssignments();
+    }).then(function () {
+      return restoreSession({ fromCache: fromCache, prevSig: prevSig });
+    }).then(function () {
+      backendConnecting = false;
+      reconnectAttempts = 0;
+      if (!state.user) render();
+      warmSdkCache(); // v1.5.5: 다음 방문을 위해 SDK 3개를 SW 캐시에 담아 둠
+    }).catch(function (e) {
+      backendConnecting = false;
+      console.error('부팅 실패', e);
+      if (fromCache && state.user) {
+        // v1.5.5: 캐시로 이미 화면을 보여 주고 있으므로 화면을 지우지 않고 잠시 뒤 다시 연결합니다.
+        if (!reconnectTimer && reconnectAttempts < 6) {
+          reconnectAttempts++;
+          reconnectTimer = setTimeout(function () { reconnectTimer = null; connectBackend(true, prevSig); }, 3000);
+        }
+        return;
+      }
+      if (!isFirebaseHostedOrigin(window.FIREBASE_CONFIG)) {
+        bootLocalPreview();
+        return;
+      }
+      renderBootError(e);
+    });
   }
 
   function boot() {
@@ -2929,31 +3315,26 @@
     document.addEventListener('input', handleInput);
     if ('serviceWorker' in navigator) {
       try { navigator.serviceWorker.addEventListener('message', handleSwMessage); } catch (e) {}
+      try { navigator.serviceWorker.addEventListener('controllerchange', warmSdkCache); } catch (e) {}
     }
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState !== 'visible' || !state.user) return;
       if (document.getElementById('modal-root') && document.getElementById('modal-root').innerHTML) return;
+      // v1.5.5: Firebase 실시간 구독이 살아 있으면 굳이 다시 읽지 않습니다 (구독이 없을 때만 새로고침)
+      if (MODE === 'firebase' && realtime.active) return;
+      if (!store) return;
       reloadAssignments().then(function () {
         return state.user.role === 'admin' ? loadAdminData() : null;
       }).then(function () { render({ keepScroll: true }); }).catch(function () {});
     });
 
-    var swPromise = registerServiceWorker();
-    return swPromise.then(function () { return initStore(); }).then(function (s) {
-      store = s;
-      MODE = s.mode;
-      try { localStorage.setItem('cda_last_mode', MODE); } catch (e) {}
-      return store.init();
-    }).then(function () {
-      return reloadAssignments();
-    }).then(function () {
-      return restoreSession();
-    }).then(function () {
-      if (!state.user) render();
-    }).catch(function (e) {
-      console.error('부팅 실패', e);
-      renderBootError(e);
-    });
+    // v1.5.5: 캐시가 있으면 Firebase SDK 로드 · Firestore 응답을 기다리지 않고 먼저 화면을 그립니다.
+    var fromCache = false;
+    try { fromCache = tryRestoreFromCache(); } catch (e) { console.warn('캐시 복원 실패', e); fromCache = false; }
+    var cacheSig = fromCache ? snapshotSignature() : null; // 캐시로 그린 화면의 내용 (다를 때만 다시 그림)
+    // 서비스 워커 등록은 백그라운드로 — 첫 화면 · 부팅을 막지 않습니다.
+    registerServiceWorker();
+    return connectBackend(fromCache, cacheSig);
   }
 
   /* 테스트/검증용으로 순수 함수 일부를 노출 (앱 동작에는 영향 없음) */
@@ -2966,6 +3347,10 @@
     NOTIFY_ORDER: NOTIFY_ORDER, NOTIFY_TYPES: NOTIFY_TYPES, GRACE_MS: GRACE_MS, APP_VERSION: APP_VERSION,
     THEME_KEY: THEME_KEY, readStoredTheme: readStoredTheme, effectiveTheme: effectiveTheme, applyTheme: applyTheme,
     excelParse: excelParse, excelPreviewData: excelPreviewData,
+    CACHE_KEY: CACHE_KEY, readCache: readCache, clearCache: clearCache, saveCacheNow: saveCacheNow,
+    tryRestoreFromCache: tryRestoreFromCache, ensureRealtime: ensureRealtime, stopRealtime: stopRealtime,
+    snapshotSignature: snapshotSignature,
+    getRealtime: function () { return realtime; },
     getState: function () { return state; },
     getStore: function () { return store; }
   };
