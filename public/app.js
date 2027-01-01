@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.1.0';
+  var APP_VERSION = '2.1.1';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -2420,7 +2420,7 @@
       if (h.existing.status === 'accepted') {
         var accBy = String(h.existing.acceptedBy || '').trim();
         return head + meta +
-          '<div class="help-already help-accepted"><b>' + (accBy ? esc(accBy) + ' 님이 수락했습니다.' : 'Help가 수락되었습니다.') + '</b>' +
+          '<div class="help-already help-accepted"><b>' + (accBy ? esc(accBy) + ' / 수락했습니다.' : 'Help가 수락되었습니다.') + '</b>' +
             '<div class="help-already-sub">' + esc(dateLabel(h.date)) + ' · ' + esc(h.dutyLabel) + ' · ' + esc(helpReasonText(h.existing)) + '</div></div>' +
           '<div class="modal-actions">' +
             '<button type="button" class="btn btn-secondary" data-action="help-close">닫기</button>' +
@@ -2608,7 +2608,7 @@
     if (req.status === 'accepted') {
       var who = String(req.acceptedBy || '').trim();
       return head + meta + phrase +
-        '<div class="help-already help-accepted"><b>' + (who ? '이미 ' + esc(who) + ' 님이 지원했습니다.' : '이미 지원했습니다.') + '</b></div>' +
+        '<div class="help-already help-accepted"><b>' + (who ? esc(who) + ' / 이미 지원했습니다.' : '이미 지원했습니다.') + '</b></div>' +
         closeOnly;
     }
     if (req.status !== 'open') {
@@ -2699,7 +2699,7 @@
     if (helpBannerShown[req.id]) return;
     helpBannerShown[req.id] = Date.now();
     var duty = String(req.dutyLabel || (DUTY_META[req.dutyKey] && DUTY_META[req.dutyKey].label) || '').trim();
-    var text = acceptor + ' 님이 ' + dateShort(req.date) + (duty ? ' ' + duty : '') + ' Help에 지원했습니다.';
+    var text = acceptor + ' / ' + dateShort(req.date) + (duty ? ' ' + duty : '') + ' Help에 지원했습니다.';
     closeHelpLiveBanner();
     var el = document.createElement('button');
     el.type = 'button';
