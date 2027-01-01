@@ -577,27 +577,7 @@ img { max-width: 100%; }
 .auth-head { text-align: center; margin-bottom: 20px; }
 .auth-logo { width: 68px; height: 68px; border-radius: 20px; box-shadow: var(--shadow-sm); }
 .auth-title { font-size: 1.45rem; font-weight: 800; letter-spacing: -0.03em; margin: 14px 0 4px; }
-.auth-sub {
-  color: var(--text-muted); font-size: 0.88rem; margin: 0;
-  display: inline-flex; align-items: center; justify-content: center; gap: 1px; flex-wrap: nowrap;
-}
-.auth-bell {
-  display: inline-flex; width: 17px; height: 17px; color: #f5b301;
-  transform-origin: 50% 18%; flex: 0 0 auto;
-}
-.auth-bell svg { width: 100%; height: 100%; }
-.auth-bell.is-ring {
-  animation: auth-bell-ring 0.9s cubic-bezier(0.22, 1, 0.36, 1) 1s 1 both;
-}
-@keyframes auth-bell-ring {
-  0%   { transform: scale(1) rotate(0deg); }
-  18%  { transform: scale(1.34) rotate(-18deg); }
-  36%  { transform: scale(1.32) rotate(16deg); }
-  54%  { transform: scale(1.2) rotate(-12deg); }
-  72%  { transform: scale(1.08) rotate(8deg); }
-  88%  { transform: scale(1.02) rotate(-3deg); }
-  100% { transform: scale(1) rotate(0deg); }
-}
+.auth-sub { color: var(--text-muted); font-size: 0.88rem; margin: 0; }
 .auth-tabs { position: relative; display: flex; background: var(--seg-track); border-radius: 9999px; padding: 4px; margin-bottom: 18px; gap: 0; }
 .auth-tab-indicator {
   position: absolute; top: 4px; left: 4px; bottom: 4px; width: calc(50% - 4px);
