@@ -31,6 +31,23 @@ service cloud.firestore {
         && data.salt is string && data.salt.size() >= 8 && data.salt.size() <= 64;
     }
 
+    // v2.0.0: Help 요청 문서 형식 검사 (임명자 · 날짜 · 역할 · 사유 · 상태)
+    function validHelpRequest(data) {
+      return data.keys().hasAll(['date', 'assignmentId', 'dutyKey', 'dutyLabel', 'requesterName', 'source', 'reason', 'status', 'createdAt'])
+        && data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.assignmentId is string && data.assignmentId.size() >= 8 && data.assignmentId.size() <= 40
+        && data.dutyKey in ['audio', 'video', 'mic1', 'mic2']
+        && data.dutyLabel is string && data.dutyLabel.size() >= 1 && data.dutyLabel.size() <= 30
+        && data.requesterName is string && data.requesterName.size() >= 2 && data.requesterName.size() <= 20
+        && data.source in ['hero', 'upcoming']
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 30
+        && data.status in ['open', 'done', 'cancelled']
+        && data.createdAt is number
+        && (!data.keys().hasAny(['customReason']) || (data.customReason is string && data.customReason.size() <= 60))
+        && (!data.keys().hasAny(['dayKind']) || data.dayKind in ['weekday', 'weekend'])
+        && (!data.keys().hasAny(['notifiedAt']) || data.notifiedAt == null || data.notifiedAt is number);
+    }
+
     // 사용자(형제 계정) — 문서 ID = 이름
     match /users/{userId} {
       allow read: if true;
@@ -62,12 +79,25 @@ service cloud.firestore {
       allow delete: if true;
     }
 
-    // 앱 설정(첫 시드 완료 표시 등) — 한 번 만들어지면 앱에서는 바꾸지 않습니다.
+    // 앱 설정(첫 시드 완료 표시 · v2.0.0 Help 요청 기능 ON/OFF 등)
     match /config/{docId} {
       allow read: if true;
-      allow create: if request.resource.data.seeded == true;
-      allow update: if request.resource.data.seeded == true;
+      allow create: if request.resource.data.seeded == true
+        && (!request.resource.data.keys().hasAny(['helpRequestEnabled']) || request.resource.data.helpRequestEnabled is bool)
+        && (!request.resource.data.keys().hasAny(['helpTriggerUrl']) || request.resource.data.helpTriggerUrl is string);
+      allow update: if request.resource.data.seeded == true
+        && (!request.resource.data.keys().hasAny(['helpRequestEnabled']) || request.resource.data.helpRequestEnabled is bool)
+        && (!request.resource.data.keys().hasAny(['helpTriggerUrl']) || request.resource.data.helpTriggerUrl is string);
       allow delete: if false;
+    }
+
+    // v2.0.0: Help 요청 — 임명자가 사유와 함께 만들고, 앱은 읽기만 하며,
+    //   발송기(Admin SDK)가 notifiedAt 을 채웁니다.
+    match /helpRequests/{helpId} {
+      allow read: if true;
+      allow create: if validHelpRequest(request.resource.data);
+      allow update: if validHelpRequest(request.resource.data);
+      allow delete: if true;
     }
 
     // 알림 발송 기록 — GitHub Actions 발송기(Admin SDK)만 쓰고, 앱은 읽기만 합니다.

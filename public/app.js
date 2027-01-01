@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.9.2';
+  var APP_VERSION = '2.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -106,6 +106,40 @@
   var DOW_KEYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   var DOW_KO = { sunday: '일요일', monday: '월요일', tuesday: '화요일', wednesday: '수요일', thursday: '목요일', friday: '금요일', saturday: '토요일' };
   var DOW_SHORT = { sunday: '일', monday: '월', tuesday: '화', wednesday: '수', thursday: '목', friday: '금', saturday: '토' };
+
+  /* =========================================================================
+   * v2.0.0: Help 요청
+   *   · 평일 집회(목요일 등) 사유 8개 / 주말 집회(토·일) 사유 4개 — 임명 날짜의 dayType·요일로 자동 판별
+   *   · 다가오는 임명 카드의 사유 4개 (외부 강연 · 병가 · 졸업식 · 기타)
+   *   · 관리자 설정(config/app.helpRequestEnabled, 기본 true)이 false면 모든 버튼·메뉴를 숨깁니다.
+   *   · HELP_TRIGGER_URL(또는 window.FIREBASE_CONFIG.helpTriggerUrl · config.helpTriggerUrl)이 있으면
+   *     요청 저장 직후 즉시 알림 트리거를 fire-and-forget 으로 호출합니다. (방법 A — Cloudflare Worker)
+   * ========================================================================= */
+  var HELP_WEEKDAY_REASONS = ['사회', '기도', '10분 연설', '영보찾', '성경 낭독', '실연', '프로', '회중성서연구'];
+  var HELP_WEEKEND_REASONS = ['공강', '파사', '낭독', '기도'];
+  var HELP_UPCOMING_REASONS = ['외부 강연', '병가', '졸업식', '기타'];
+  var HELP_TRIGGER_URL = '';
+  function isWeekendAssignment(a) {
+    if (!a) return false;
+    var dt = String(a.dayType || '').trim().toLowerCase();
+    if (dt === 'sat' || dt === 'sun' || dt === 'saturday' || dt === 'sunday' || dt === '토' || dt === '일' || dt === '토요일' || dt === '일요일') return true;
+    if (a.date) {
+      var dow = dowOfDate(a.date);
+      if (dow === 'saturday' || dow === 'sunday') return true;
+    }
+    return false;
+  }
+  function helpReasonsFor(a) {
+    return isWeekendAssignment(a) ? HELP_WEEKEND_REASONS.slice() : HELP_WEEKDAY_REASONS.slice();
+  }
+  function helpRequestEnabled() {
+    return !(state && state.config && state.config.helpRequestEnabled === false);
+  }
+  function helpTriggerUrl() {
+    var fromCfg = (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.helpTriggerUrl) || '';
+    var fromState = (state && state.config && state.config.helpTriggerUrl) || '';
+    return String(fromCfg || fromState || HELP_TRIGGER_URL || '').trim();
+  }
 
   function kstToMs(dateStr, timeStr) {
     var dp = String(dateStr || '').split('-').map(Number);
@@ -370,8 +404,8 @@
     var assignments = {};
     (SEED.assignments || []).forEach(function (a) { assignments[a.id] = clone(a); });
     return {
-      version: 2, createdAt: Date.now(), users: users, assignments: assignments, sentLogs: [],
-      config: { seeded: true, adminName: SEED.admin.name, seededAt: Date.now() }
+      version: 2, createdAt: Date.now(), users: users, assignments: assignments, sentLogs: [], helpRequests: [],
+      config: { seeded: true, adminName: SEED.admin.name, seededAt: Date.now(), helpRequestEnabled: true }
     };
   };
   LocalStore.prototype.init = function () {
@@ -383,10 +417,26 @@
       this._persist();
     }
     if (!this.db.sentLogs) this.db.sentLogs = [];
+    if (!Array.isArray(this.db.helpRequests)) this.db.helpRequests = [];
     if (!this.db.config) this.db.config = { seeded: true, adminName: SEED.admin.name };
     return Promise.resolve({ mode: 'local' });
   };
   LocalStore.prototype.getConfig = function () { return Promise.resolve(clone(this.db.config || {})); };
+  LocalStore.prototype.updateConfig = function (patch) {
+    this.db.config = Object.assign({}, this.db.config || {}, clone(patch || {}));
+    this._persist();
+    return Promise.resolve(clone(this.db.config));
+  };
+  LocalStore.prototype.listHelpRequests = function () {
+    return Promise.resolve(clone(this.db.helpRequests || []));
+  };
+  LocalStore.prototype.createHelpRequest = function (doc) {
+    var rec = Object.assign({ id: 'local-help-' + Date.now() + '-' + Math.floor(Math.random() * 1000) }, clone(doc));
+    if (!Array.isArray(this.db.helpRequests)) this.db.helpRequests = [];
+    this.db.helpRequests.push(rec);
+    this._persist();
+    return Promise.resolve(clone(rec));
+  };
   LocalStore.prototype.listAssignments = function () {
     var db = this.db;
     return Promise.resolve(Object.keys(db.assignments).sort().map(function (k) { return clone(db.assignments[k]); }));
@@ -466,6 +516,32 @@
   };
   FirebaseStore.prototype.getConfig = function () {
     return this.db.collection('config').doc('app').get().then(function (s) { return s.exists ? s.data() : {}; });
+  };
+  FirebaseStore.prototype.updateConfig = function (patch) {
+    var db = this.db;
+    return db.collection('config').doc('app').set(clone(patch || {}), { merge: true }).then(function () {
+      return clone(patch || {});
+    });
+  };
+  FirebaseStore.prototype.listHelpRequests = function () {
+    return this.db.collection('helpRequests').get().then(function (q) {
+      var list = [];
+      q.forEach(function (doc) {
+        var d = doc.data() || {};
+        d.id = d.id || doc.id;
+        list.push(d);
+      });
+      list.sort(function (x, y) { return (y.createdAt || 0) - (x.createdAt || 0); });
+      return list;
+    });
+  };
+  FirebaseStore.prototype.createHelpRequest = function (doc) {
+    var db = this.db;
+    var data = clone(doc);
+    return db.collection('helpRequests').add(data).then(function (ref) {
+      data.id = ref.id;
+      return clone(data);
+    });
   };
   FirebaseStore.prototype.listAssignments = function () {
     return this.db.collection('assignments').get().then(function (q) {
@@ -606,6 +682,8 @@
     messagingBound: false,
     urlParamsApplied: false,
     accountAnchor: false,
+    config: {}, // v2.0.0: config/app 문서 (helpRequestEnabled · helpTriggerUrl 등)
+    helpRequests: [], // v2.0.0: helpRequests 컬렉션 (내가 보낸 Help 요청 표시용)
     excel: null, // v1.5.0: 엑셀 일괄 등록 폼 상태(열림/종류/연도/월/텍스트/미리보기)
     adminOpenMonths: {} // v1.5.4: 관리자 > 임명표 관리 — 펼쳐 둔 월(예: '2027-01') 기억. 기본은 모두 접힘
   };
@@ -688,6 +766,8 @@
     var jobs = [];
     if (state.user.role === 'admin') jobs.push(loadAdminData());
     else jobs.push(Promise.resolve());
+    jobs.push(reloadConfig());
+    jobs.push(reloadHelpRequests());
     if (MODE === 'firebase') {
       // v1.5.5: 메시징은 로그인 후 백그라운드에서 지연 로드·연결 — 첫 화면 표시를 막지 않습니다.
       jobs.push(setupForegroundMessaging());
@@ -737,6 +817,39 @@
       state.assignments = list;
       saveCacheSoon();
       return list;
+    });
+  }
+  function reloadConfig() {
+    if (!store) return Promise.resolve(state.config);
+    return store.getConfig().then(function (cfg) {
+      state.config = (cfg && typeof cfg === 'object') ? cfg : {};
+      if (!helpRequestEnabled() && helpModal) closeHelpModal();
+      saveCacheSoon();
+      return state.config;
+    }).catch(function (e) {
+      console.warn('설정 불러오기 실패', e);
+      return state.config;
+    });
+  }
+  function reloadHelpRequests() {
+    if (!store || !state.user) return Promise.resolve([]);
+    return store.listHelpRequests().then(function (list) {
+      state.helpRequests = (list || []);
+      return state.helpRequests;
+    }).catch(function (e) {
+      console.warn('Help 요청 불러오기 실패', e);
+      return state.helpRequests;
+    });
+  }
+  function myOpenHelpRequests() {
+    var name = state.user && state.user.name;
+    return (state.helpRequests || []).filter(function (r) {
+      return r && r.status === 'open' && r.requesterName === name;
+    });
+  }
+  function hasOpenHelpRequest(assignmentId, dutyKey) {
+    return myOpenHelpRequests().some(function (r) {
+      return r.assignmentId === assignmentId && r.dutyKey === dutyKey;
     });
   }
   function loadAdminData() {
@@ -818,7 +931,7 @@
     return {
       sentAtMs: l.sentAtMs || 0, kind: l.kind || '', name: l.name || '', date: l.date || '',
       duties: l.duties || '', types: l.types || '', ok: !!l.ok, status: l.status || '',
-      reason: l.reason || '', title: l.title || ''
+      reason: l.reason || '', title: l.title || '', requesterName: l.requesterName || '', body: l.body || ''
     };
   }
   function userFromCache(cu) {
@@ -850,6 +963,7 @@
       assignments: (state.assignments || []).slice(0, CACHE_MAX_ASSIGNMENTS),
       users: isAdmin ? (state.users || []).map(cacheUserRowForAdmin).filter(Boolean) : [],
       sentLogs: (isAdmin && isSuperAdmin()) ? (state.sentLogs || []).slice(0, CACHE_MAX_LOGS).map(cacheLogRow) : [],
+      config: { helpRequestEnabled: helpRequestEnabled(), helpTriggerUrl: (state.config && state.config.helpTriggerUrl) || '' },
       updatedAt: Date.now()
     };
   }
@@ -883,6 +997,8 @@
     state.assignments = c.assignments.filter(function (a) { return a && a.id && a.date; }).map(clone).sort(byDateAsc);
     state.users = state.user.role === 'admin' ? c.users.filter(function (u) { return u && u.name; }).map(clone) : [];
     state.sentLogs = (state.user.role === 'admin' && isSuperAdmin()) ? c.sentLogs.map(clone) : [];
+    state.config = (c.config && typeof c.config === 'object') ? clone(c.config) : {};
+    state.helpRequests = [];
     state.pendingCount = state.users.filter(function (u) { return u.status === 'pending'; }).length;
     state.tableFilter = '';
     state.authView = 'login';
@@ -924,6 +1040,7 @@
         a: assignmentSigList(state.assignments),
         us: userSigList(state.users),
         l: logSigList(state.sentLogs),
+        c: helpRequestEnabled() ? 1 : 0,
         t: state.tab
       });
     } catch (e) { return ''; }
@@ -958,6 +1075,18 @@
     state.sentLogs = list.slice(0, 40);
     saveCacheSoon();
     render({ keepScroll: true });
+  }
+  function realtimeApplyConfig(cfg) {
+    var next = (cfg && typeof cfg === 'object') ? cfg : {};
+    var beforeOn = helpRequestEnabled();
+    var beforeUrl = (state.config && state.config.helpTriggerUrl) || '';
+    var afterUrl = next.helpTriggerUrl || '';
+    var afterOn = next.helpRequestEnabled !== false;
+    if (beforeOn === afterOn && beforeUrl === afterUrl) return;
+    state.config = next;
+    if (!afterOn && helpModal) closeHelpModal();
+    saveCacheSoon();
+    if (state.user) render({ keepScroll: true });
   }
 
   function ensureRealtime() {
@@ -996,6 +1125,18 @@
       }
     }
     if (any) realtime.active = true;
+    // v2.0.0: Help 요청 기능 ON/OFF 설정(config/app)을 실시간으로 따라갑니다.
+    try {
+      var cfgRef = db.collection('config').doc('app');
+      if (cfgRef && typeof cfgRef.onSnapshot === 'function') {
+        var unsubCfg = cfgRef.onSnapshot(function (snap) {
+          try { realtimeApplyConfig(snap && snap.exists ? (snap.data() || {}) : {}); } catch (e) { console.warn('[realtime] config 반영 실패', e); }
+        }, function (err) {
+          console.warn('[realtime] config 구독 오류', err);
+        });
+        if (typeof unsubCfg === 'function') { realtime.unsubs.push(unsubCfg); realtime.active = true; }
+      }
+    } catch (e) { console.warn('[realtime] config 구독 실패', e); }
   }
 
   /* =========================================================================
@@ -1243,7 +1384,11 @@
         '<div class="hero-duties">' + nextDuties.map(function (k) {
           var meta = DUTY_META[k];
           var role = roleOfDuty(k);
-          return '<span class="hero-duty">' + (ROLE_ICON_SVG[role] || '') + '<span>' + esc(meta.label) + '</span></span>';
+          var dutyBox = '<span class="hero-duty">' + (ROLE_ICON_SVG[role] || '') + '<span>' + esc(meta.label) + '</span></span>';
+          if (!helpRequestEnabled()) return dutyBox;
+          var hSent = hasOpenHelpRequest(next.id, k);
+          return '<div class="hero-duty-row">' + dutyBox +
+            '<button type="button" class="hero-help-btn' + (hSent ? ' is-sent' : '') + '" data-action="help-open" data-source="hero" data-id="' + esc(next.id) + '" data-duty="' + esc(k) + '"' + (hSent ? ' disabled' : '') + '>' + (hSent ? '요청됨' : 'Help 요청') + '</button></div>';
         }).join('') + '</div>' +
         (hasAV
           ? '<div class="hero-arrival"><div class="arrival-clock" aria-label="도착 시각 ' + esc(next.arrivalTime) + '">' + esc(next.arrivalTime) + '</div>' +
@@ -1287,6 +1432,14 @@
       var dd = countdownLabel(a, nowMs);
       if (dd !== '오늘') dday = '<span class="assign-dday">' + esc(dd) + '</span>';
     }
+    var helpOn = helpRequestEnabled() && !isPast;
+    var dutiesHtml = '<div class="assign-duties">' + duties.map(dutyChipHtml).join('') + '</div>';
+    if (helpOn) {
+      var cardKey = duties[0];
+      var cardSent = hasOpenHelpRequest(a.id, cardKey);
+      dutiesHtml = '<div class="assign-foot">' + dutiesHtml +
+        '<button type="button" class="assign-help-btn' + (cardSent ? ' is-sent' : '') + '" data-action="help-open" data-source="upcoming" data-id="' + esc(a.id) + '" data-duty="' + esc(cardKey) + '"' + (cardSent ? ' disabled' : '') + '>' + (cardSent ? '요청됨' : 'Help 요청') + '</button></div>';
+    }
     return '<div class="' + cls + '" data-date="' + esc(a.date) + '">' +
       '<div class="' + boxCls + '"><div class="db-month">' + (d.getUTCMonth() + 1) + '월</div><div class="db-day">' + d.getUTCDate() + '</div><div class="db-dow">' + DOW_SHORT[dow] + '</div></div>' +
       '<div class="assign-body">' +
@@ -1298,7 +1451,7 @@
           '</div>' +
           dday +
         '</div>' +
-        '<div class="assign-duties">' + duties.map(dutyChipHtml).join('') + '</div>' +
+        dutiesHtml +
       '</div></div>';
   }
 
@@ -1711,6 +1864,17 @@
     }
     html += '</div>';
 
+    /* --- 1-2) Help 요청 기능 ON/OFF (v2.0.0) --- */
+    var helpOn = helpRequestEnabled();
+    html += '<div class="card" id="admin-help-setting">' +
+      '<div class="card-head"><div><h3 class="card-title">Help 요청 기능</h3><p class="card-sub">끄면 내 임명·다가오는 일정의 Help 요청 버튼이 숨겨집니다.</p></div></div>' +
+      '<label class="setting-row" for="help-request-toggle">' +
+        '<div class="setting-main"><div class="setting-title">Help 요청 버튼 표시</div>' +
+          '<div class="setting-sub">' + (helpOn ? '지금 <b>켜짐</b> — 임명 옆에 Help 요청 버튼이 보이고, 요청하면 같은 날 임명이 없는 형제들에게 알림이 갑니다.' : '지금 <b>꺼짐</b> — 버튼과 요청 메뉴가 모두 숨겨지고 알림도 발송되지 않습니다.') + '</div></div>' +
+        '<span class="switch"><input type="checkbox" id="help-request-toggle" data-change="help-request-enabled"' + (helpOn ? ' checked' : '') + ' aria-label="Help 요청 기능 켜기/끄기"><span class="switch-track" aria-hidden="true"></span></span>' +
+      '</label>' +
+    '</div>';
+
     /* --- 2) 형제 사전 등록 --- */
     var missing = members.filter(function (n) { return !byName[n]; });
     html += '<div class="card" id="admin-preregister">' +
@@ -1833,6 +1997,10 @@
         state.sentLogs.slice(0, 25).map(function (log) {
           var kindText = log.kind === 'test' ? '테스트' : ((log.date || '') + ' ' + (log.name || ''));
           var what = log.kind === 'test' ? (log.title || '테스트 알림') : ((log.duties || '') + ' · ' + (log.types || ''));
+          if (log.kind === 'help') {
+            kindText = 'Help · ' + (log.date || '') + ' ' + (log.requesterName || log.name || '');
+            what = (log.title || 'Help 요청') + ' · ' + (log.body || '');
+          }
           var skipped = log.status === 'skipped';
           var resText = skipped ? '건너뜀' : (log.ok ? '성공' : '실패');
           var resCls = skipped ? '' : (log.ok ? 'ok' : 'fail');
@@ -2025,6 +2193,178 @@
     var root = document.getElementById('modal-root');
     if (root) root.innerHTML = '';
     try { document.body.style.overflow = ''; } catch (e) {}
+  }
+
+  /* =========================================================================
+   * 15-2. Help 요청 모달 (v2.0.0)
+   *   · 히어로(다음 임명): 역할별 평일 8개 / 주말 4개 사유
+   *   · 다가오는 임명 카드: 수행 불가 사유 4개(외부 강연 · 병가 · 졸업식 · 기타 + 선택 직접 입력)
+   *   · 요청 확정 → helpRequests 문서 생성 → (트리거 URL 있으면) 즉시 알림 트리거 호출
+   * ========================================================================= */
+  var helpModal = null;
+  function findAssignmentById(id) {
+    for (var i = 0; i < state.assignments.length; i++) {
+      if (state.assignments[i].id === id || state.assignments[i].date === id) return state.assignments[i];
+    }
+    return null;
+  }
+  function helpReasonText(req) {
+    var reason = String((req && req.reason) || '');
+    var custom = String((req && req.customReason) || '').trim();
+    if (reason === '기타' && custom) return '기타 (' + custom + ')';
+    return reason;
+  }
+  function openHelpRequestModal(source, assignmentId, dutyKey) {
+    if (!helpRequestEnabled()) return;
+    var a = findAssignmentById(assignmentId);
+    if (!a || !state.user) return;
+    var mine = dutiesOf(a, state.user.name);
+    if (!mine.length) return;
+    var key = mine.indexOf(dutyKey) !== -1 ? dutyKey : mine[0];
+    var isHero = source === 'hero';
+    var dutyLabel = isHero
+      ? ((DUTY_META[key] && DUTY_META[key].label) || String(key))
+      : mine.map(function (k) { return (DUTY_META[k] && DUTY_META[k].label) || k; }).join('·');
+    var reasons = isHero ? helpReasonsFor(a) : HELP_UPCOMING_REASONS.slice();
+    helpModal = {
+      source: isHero ? 'hero' : 'upcoming',
+      assignmentId: a.id || a.date,
+      date: a.date,
+      dutyKey: key,
+      dutyLabel: dutyLabel,
+      reasons: reasons,
+      reason: null,
+      customReason: '',
+      submitting: false,
+      loading: true,
+      existing: null
+    };
+    renderHelpModal();
+    if (!store) { helpModal.loading = false; renderHelpModal(); return; }
+    var myName = state.user.name;
+    var snapshot = helpModal;
+    store.listHelpRequests().then(function (list) {
+      state.helpRequests = list || [];
+      if (!helpModal || helpModal !== snapshot) return;
+      var ex = (list || []).filter(function (r) {
+        return r && r.status === 'open' && r.requesterName === myName &&
+          r.assignmentId === snapshot.assignmentId && r.dutyKey === snapshot.dutyKey;
+      })[0] || null;
+      helpModal.existing = ex;
+      helpModal.loading = false;
+      renderHelpModal();
+    }).catch(function (e) {
+      console.warn('Help 요청 확인 실패', e);
+      if (helpModal === snapshot) { helpModal.loading = false; renderHelpModal(); }
+    });
+  }
+  function helpModalHtml() {
+    var h = helpModal;
+    if (!h) return '';
+    var head = '<div class="modal-head"><h3 class="modal-title">Help 요청</h3>' +
+      '<button type="button" class="modal-close" data-action="help-close" aria-label="닫기">✕</button></div>';
+    var meta = '<div class="help-modal-meta"><span class="help-meta-date">' + esc(dateLabel(h.date)) + '</span>' +
+      '<span class="help-meta-duty">' + esc(h.dutyLabel) + '</span></div>';
+    if (h.loading) return head + meta + '<div class="help-modal-loading">확인 중…</div>';
+    if (h.existing) {
+      return head + meta +
+        '<div class="help-already"><b>이미 Help 요청을 보냈습니다.</b>' +
+          '<div class="help-already-sub">' + esc(dateLabel(h.date)) + ' · ' + esc(h.dutyLabel) + ' · ' + esc(helpReasonText(h.existing)) + '</div>' +
+          '<div class="help-already-sub">같은 날 임명이 없는 형제들에게 알림이 갑니다.</div></div>' +
+        '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-action="help-close">닫기</button></div>';
+    }
+    var opts = h.reasons.map(function (r) {
+      var on = h.reason === r;
+      return '<button type="button" class="help-reason-btn' + (on ? ' active' : '') + '" data-action="help-reason" data-reason="' + esc(r) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + esc(r) + '</button>';
+    }).join('');
+    var custom = h.reason === '기타'
+      ? '<input class="input help-custom-input" id="help-custom-reason" type="text" maxlength="40" placeholder="사유를 직접 입력해 주세요 (선택)" value="' + esc(h.customReason) + '" aria-label="기타 사유 직접 입력">'
+      : '';
+    var isHero = h.source === 'hero';
+    return head + meta +
+      '<p class="help-modal-sub">' + (isHero
+        ? esc(state.user.name) + ' 님이 이 임명을 대신해 줄 Help를 요청합니다. 사유를 고르면 <b>같은 날 임명이 없는 형제들</b>에게 알림이 갑니다.'
+        : esc(state.user.name) + ' 님이 이 임명을 수행하기 어렵습니다. 사유를 고르면 <b>같은 날 임명이 없는 형제들</b>에게 알림이 갑니다.') + '</p>' +
+      '<div class="help-reason-label">사유 선택</div>' +
+      '<div class="help-reason-grid">' + opts + '</div>' + custom +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn btn-secondary" data-action="help-close">취소</button>' +
+        '<button type="button" class="btn btn-primary" data-action="help-confirm" id="btn-help-confirm"' + ((!h.reason || h.submitting) ? ' disabled' : '') + '>' + (h.submitting ? '보내는 중…' : '요청 확정') + '</button>' +
+      '</div>';
+  }
+  function renderHelpModal() {
+    if (!helpModal) return;
+    openModal(helpModalHtml());
+  }
+  function closeHelpModal() {
+    helpModal = null;
+    closeModalSilent();
+  }
+  function notifyHelpTrigger(requestId) {
+    try {
+      var url = helpTriggerUrl();
+      if (!url) return;
+      if (typeof fetch !== 'function') return;
+      fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: String(requestId || '') })
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  function submitHelpRequest() {
+    if (!helpModal || !helpModal.reason || helpModal.submitting) return;
+    if (!helpRequestEnabled()) { closeHelpModal(); return; }
+    if (!store) { toast('서버에 연결 중입니다. 잠시 후 다시 눌러 주세요.', 'err'); return; }
+    var h = helpModal;
+    var ci = document.getElementById('help-custom-reason');
+    if (ci) h.customReason = ci.value;
+    var custom = h.reason === '기타' ? String(h.customReason || '').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+    var a = findAssignmentById(h.assignmentId);
+    var doc = {
+      date: h.date,
+      assignmentId: h.assignmentId,
+      dutyKey: h.dutyKey,
+      dutyLabel: h.dutyLabel,
+      requesterName: state.user.name,
+      source: h.source === 'hero' ? 'hero' : 'upcoming',
+      reason: h.reason,
+      customReason: custom,
+      dayKind: isWeekendAssignment(a) ? 'weekend' : 'weekday',
+      status: 'open',
+      createdAt: Date.now(),
+      notifiedAt: null
+    };
+    h.submitting = true;
+    renderHelpModal();
+    var snapshot = h;
+    store.createHelpRequest(doc).then(function (saved) {
+      if (helpModal === snapshot) { helpModal = null; closeModalSilent(); }
+      state.helpRequests = (state.helpRequests || []).concat([saved || doc]);
+      toast('Help 요청을 보냈습니다. 같은 날 임명이 없는 형제들에게 알림이 갑니다.', 'ok');
+      notifyHelpTrigger((saved && saved.id) || '');
+      render({ keepScroll: true });
+    }).catch(function (e) {
+      console.warn('Help 요청 저장 실패', e);
+      if (helpModal === snapshot) { helpModal.submitting = false; renderHelpModal(); }
+      toast('Help 요청을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.', 'err');
+    });
+  }
+  function setHelpRequestEnabled(enabled) {
+    if (!state.user || state.user.role !== 'admin' || !store) return;
+    var next = !!enabled;
+    if (helpRequestEnabled() === next) { render({ keepScroll: true }); return; }
+    store.updateConfig({ helpRequestEnabled: next }).then(function (res) {
+      state.config = Object.assign({}, state.config || {}, (res && typeof res === 'object') ? res : { helpRequestEnabled: next }, { helpRequestEnabled: next });
+      if (!next && helpModal) closeHelpModal();
+      saveCacheSoon();
+      render({ keepScroll: true });
+      toast(next ? 'Help 요청 기능을 켰습니다.' : 'Help 요청 기능을 껐습니다.', next ? 'ok' : undefined);
+    }).catch(function (e) {
+      console.warn('Help 요청 설정 저장 실패', e);
+      render({ keepScroll: true });
+      toast('설정을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.', 'err');
+    });
   }
 
   /* =========================================================================
@@ -3127,7 +3467,7 @@
     var el = ev.target && ev.target.closest ? ev.target.closest('[data-action]') : null;
     if (!el) {
       var backdrop = ev.target && ev.target.closest ? ev.target.closest('[data-modal-backdrop]') : null;
-      if (backdrop && ev.target === backdrop) { resolveConfirm(false); }
+      if (backdrop && ev.target === backdrop) { if (helpModal) helpModal = null; resolveConfirm(false); }
       return;
     }
     var action = el.getAttribute('data-action');
@@ -3182,12 +3522,27 @@
       render({ keepScroll: true });
       return;
     }
+    // v2.0.0: Help 요청 열기 · 닫기 · 사유 선택
+    if (action === 'help-open') {
+      openHelpRequestModal(el.getAttribute('data-source'), el.getAttribute('data-id'), el.getAttribute('data-duty'));
+      return;
+    }
+    if (action === 'help-close') { closeHelpModal(); return; }
+    if (action === 'help-reason') {
+      if (!helpModal) return;
+      var customEl = document.getElementById('help-custom-reason');
+      if (customEl) helpModal.customReason = customEl.value;
+      helpModal.reason = el.getAttribute('data-reason') || '';
+      renderHelpModal();
+      return;
+    }
     // v1.5.5: 캐시 화면을 먼저 보여 주는 중 — 서버 연결이 끝나기 전에는 서버가 필요한 동작을 잠시 미룹니다.
     if (!store) { toast('서버에 연결 중입니다. 잠시 후 다시 눌러 주세요.', 'err'); return; }
     if (action === 'enable-push') { enablePush(); return; }
     if (action === 'send-test') { sendTestNotification(); return; }
     if (action === 'modal-cancel') { resolveConfirm(false); return; }
     if (action === 'modal-confirm') { resolveConfirm(true); return; }
+    if (action === 'help-confirm') { submitHelpRequest(); return; }
     if (action === 'retry-boot') { location.reload(); return; }
 
     // ---- 관리자 ----
@@ -3244,6 +3599,10 @@
     var kind = el.getAttribute('data-change');
     if (kind === 'notify-setting') {
       saveNotifySetting(el.getAttribute('data-key'), el.checked);
+      return;
+    }
+    if (kind === 'help-request-enabled') {
+      setHelpRequestEnabled(el.checked);
       return;
     }
     if (kind === 'table-filter') {
@@ -3319,6 +3678,7 @@
     var t = ev.target;
     if (!t) return;
     if (t.id === 'excel-text') { excelState().text = t.value; return; }
+    if (t.id === 'help-custom-reason') { if (helpModal) helpModal.customReason = t.value; return; }
     if (t.id === 'login-name' || t.id === 'reg-name') {
       if (nameJumpTimer) { clearTimeout(nameJumpTimer); nameJumpTimer = null; }
       if (!ev.isComposing) scheduleNameAdvance(t, ev);
@@ -3454,6 +3814,8 @@
     return store.init().then(function () {
       return reloadAssignments();
     }).then(function () {
+      return reloadConfig();
+    }).then(function () {
       return restoreSession({});
     }).then(function () {
       if (!state.user) render();
@@ -3482,6 +3844,8 @@
       return store.init();
     }).then(function () {
       return reloadAssignments();
+    }).then(function () {
+      return reloadConfig();
     }).then(function () {
       return restoreSession({ fromCache: fromCache, prevSig: prevSig });
     }).then(function () {
@@ -3554,7 +3918,7 @@
       if (MODE === 'firebase' && realtime.active) return;
       if (!store) return;
       reloadAssignments().then(function () {
-        return state.user.role === 'admin' ? loadAdminData() : null;
+        return Promise.all([reloadConfig(), reloadHelpRequests(), state.user.role === 'admin' ? loadAdminData() : null]);
       }).then(function () { render({ keepScroll: true }); }).catch(function () {});
     });
 
@@ -3577,6 +3941,9 @@
     NOTIFY_ORDER: NOTIFY_ORDER, NOTIFY_TYPES: NOTIFY_TYPES, GRACE_MS: GRACE_MS, APP_VERSION: APP_VERSION,
     THEME_KEY: THEME_KEY, readStoredTheme: readStoredTheme, effectiveTheme: effectiveTheme, applyTheme: applyTheme,
     excelParse: excelParse, excelPreviewData: excelPreviewData,
+    helpReasonsFor: helpReasonsFor, isWeekendAssignment: isWeekendAssignment, helpRequestEnabled: helpRequestEnabled,
+    helpReasonText: helpReasonText, helpTriggerUrl: helpTriggerUrl,
+    HELP_WEEKDAY_REASONS: HELP_WEEKDAY_REASONS, HELP_WEEKEND_REASONS: HELP_WEEKEND_REASONS, HELP_UPCOMING_REASONS: HELP_UPCOMING_REASONS,
     CACHE_KEY: CACHE_KEY, readCache: readCache, clearCache: clearCache, saveCacheNow: saveCacheNow,
     tryRestoreFromCache: tryRestoreFromCache, ensureRealtime: ensureRealtime, stopRealtime: stopRealtime,
     snapshotSignature: snapshotSignature,
