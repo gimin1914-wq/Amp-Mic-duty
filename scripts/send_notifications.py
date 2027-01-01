@@ -55,7 +55,7 @@ from typing import Any, Dict, List, Optional, Tuple
 # 상수 (public/app.js 와 같은 값)
 # ---------------------------------------------------------------------------
 KST = dt.timezone(dt.timedelta(hours=9))
-GRACE_MINUTES_DEFAULT = 60
+GRACE_MINUTES_DEFAULT = 120
 MAX_ATTEMPTS = 3
 DUTY_KEYS = ("mic1", "mic2", "audio", "video")
 DUTY_LABELS = {
