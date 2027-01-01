@@ -7,6 +7,10 @@
   Firestore에서 임명표(assignments) · 승인된 사용자(users) · FCM 토큰 · 알림 설정을 읽어,
   지금 시각(한국 시간 KST) 기준으로 "보낼 때가 된" 알림을 골라 FCM(Web Push)으로 보내고
   sentLogs 에 기록합니다. 같은 알림은 한 번만 발송합니다(문서 ID = 중복 방지 키).
+  ▶ 그리고 승인 대기(users.status == "pending") 중인 신규 등록 요청이 있으면,
+    모든 관리자(role == "admin" · status == "approved" · fcmTokens 보유)의 기기로
+    "새 등록 승인 요청" 알림을 보냅니다. 같은 요청은 한 번만 알립니다
+    (sentLogs 문서 ID = pending__{이름}__{createdAt}).
 
 실행 예
   python scripts/send_notifications.py                 # 실제 발송
@@ -28,6 +32,13 @@
     하나로 합쳐서 보냅니다.
   · 예정 시각이 지난 뒤 GRACE_MINUTES(기본 60분) 안에 실행된 경우에만 발송합니다.
     (GitHub Actions 무료 cron 은 몇 분~십수 분 늦게 실행될 수 있어서 여유를 둡니다.)
+
+승인 대기(관리자) 알림 규칙
+  · users 에서 status == "pending" 인 사람을 찾아, 관리자 기기로 FCM 알림을 보냅니다.
+  · 아직 알리지 않은 요청만 보냅니다. 처리되기 전까지 10분마다 같은 알림이 반복되지 않으며,
+    거절·삭제 뒤 그 사람이 다시 요청하면 createdAt 이 달라 새로 알립니다.
+  · 보낼 관리자 기기(fcmTokens)가 하나도 없으면 발송 없이 skipped 로그만 남깁니다.
+  · --dry-run 이면 FCM 전송·sentLogs 쓰기 없이 출력만 합니다.
 """
 
 from __future__ import annotations
@@ -347,6 +358,153 @@ def absolute_link(base_url: Optional[str], relative_url: str) -> Optional[str]:
     return base_url + url
 
 
+def build_data_payload(item: Dict[str, Any]) -> Dict[str, str]:
+    """FCM data 페이로드. 임명 알림은 예전과 똑같고, message 에 type 이 있는 알림(pending_user)만 type 을 더합니다."""
+    msg = item["message"]
+    payload = {
+        "title": msg["title"],
+        "body": msg["body"],
+        "url": msg["url"],
+        "tag": msg["tag"],
+        "date": msg.get("date", ""),
+        "name": msg.get("name", ""),
+        "duties": msg.get("duties", ""),
+        "types": msg.get("types", ""),
+        "key": item["key"],
+    }
+    if msg.get("type"):
+        payload["type"] = msg["type"]
+    return payload
+
+
+# ---------------------------------------------------------------------------
+# 승인 대기(pending) → 관리자 알림
+# ---------------------------------------------------------------------------
+
+PENDING_TITLE = "새 등록 승인 요청"
+PENDING_URL = "./?tab=admin"   # 클릭하면 앱의 관리자 탭이 열립니다 (fcm_options.link = base_url + 이 경로)
+
+
+def pending_user_name(user: Dict[str, Any]) -> str:
+    return str(user.get("name") or "").strip()
+
+
+def pending_stamp(user: Dict[str, Any]) -> str:
+    """중복 방지 키에 넣을 createdAt 문자열. 없거나 이상하면 '0'."""
+    value = user.get("createdAt")
+    if value is None or isinstance(value, bool):
+        return "0"
+    if isinstance(value, (int, float)):
+        return str(int(value)) if value else "0"
+    text = str(value).strip()
+    return text or "0"
+
+
+def pending_sort_ms(user: Dict[str, Any]) -> int:
+    value = user.get("createdAt")
+    if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return int(value)
+
+
+def pending_user_key(user: Dict[str, Any]) -> str:
+    """
+    중복 방지 키 — sentLogs 문서 ID.
+    예: pending__홍길동__1767261600000  (createdAt 이 없으면 끝이 __0)
+    같은 요청이 처리되기 전에는 이 키가 이미 있어 다시 보내지 않고,
+    거절·삭제 뒤 다시 요청하면 createdAt 이 달라져 새 키가 됩니다.
+    """
+    name = pending_user_name(user).replace("/", "_")
+    return "pending__%s__%s" % (name, pending_stamp(user))
+
+
+def build_pending_message(user: Dict[str, Any]) -> Dict[str, Any]:
+    """관리자에게 보낼 승인 대기 알림 제목/본문/링크"""
+    name = pending_user_name(user)
+    return {
+        "title": PENDING_TITLE,
+        "body": "%s님이 등록 승인을 요청했습니다. 관리자 탭에서 확인해 주세요." % name,
+        "url": PENDING_URL,
+        "tag": "pending-%s-%s" % (name, pending_stamp(user)),
+        "date": "",
+        "name": name,
+        "duties": "승인 대기",
+        "types": "새 등록 요청",
+        "type": "pending_user",
+    }
+
+
+def select_admin_recipients(users: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """알림 받을 관리자 — role == 'admin' 이고 status == 'approved' 이며 fcmTokens 가 있는 사람만."""
+    out: List[Dict[str, Any]] = []
+    for user in users:
+        if not isinstance(user, dict):
+            continue
+        if user.get("role") != "admin" or user.get("status") != "approved":
+            continue
+        if not extract_tokens(user):
+            continue
+        out.append(user)
+    out.sort(key=lambda u: (pending_user_name(u), str(u.get("_docId") or u.get("name") or "")))
+    return out
+
+
+def admin_device_list(admins: List[Dict[str, Any]]) -> List[Tuple[str, Dict[str, Any]]]:
+    """[(토큰, 관리자)] — 관리자 여러 명의 기기를 토큰 중복 없이 펼칩니다. (무효 토큰을 주인에게 돌려주려고 짝으로 둠)"""
+    pairs: List[Tuple[str, Dict[str, Any]]] = []
+    seen = set()
+    for admin in admins:
+        for token in extract_tokens(admin):
+            if token in seen:
+                continue
+            seen.add(token)
+            pairs.append((token, admin))
+    return pairs
+
+
+def pending_log_decision(prev: Optional[Dict[str, Any]]) -> str:
+    """이전 sentLogs 기록으로 판단: 'send'(로그 없음 · 재시도) 또는 'duplicate'(이미 알림 · 시도 한도 초과)."""
+    if not prev:
+        return "send"
+    if prev.get("ok") is True:
+        return "duplicate"
+    try:
+        attempts = int(prev.get("attempts") or 0)
+    except (TypeError, ValueError):
+        attempts = 0
+    if attempts >= MAX_ATTEMPTS:
+        return "duplicate"
+    return "send"
+
+
+def collect_pending_notifications(
+    pending_users: List[Dict[str, Any]],
+    existing_logs: Dict[str, Optional[Dict[str, Any]]],
+) -> List[Dict[str, Any]]:
+    """
+    지금 알려야 할 승인 대기 건만 골라 알림 항목을 만듭니다. (순수 함수 — --self-test 에서 사용)
+      · pending_users 가 없으면 []
+      · 이미 알림을 보냈거나(ok=True) 시도 한도를 채운 키는 제외
+      · 이름이 비어 있는 문서는 제외
+    """
+    items: List[Dict[str, Any]] = []
+    for user in pending_users:
+        if not isinstance(user, dict) or not pending_user_name(user):
+            continue
+        key = pending_user_key(user)
+        prev = existing_logs.get(key)
+        if pending_log_decision(prev) == "duplicate":
+            continue
+        items.append({
+            "key": key,
+            "user": user,
+            "prev": prev or {},
+            "message": build_pending_message(user),
+        })
+    items.sort(key=lambda item: (pending_sort_ms(item["user"]), item["key"]))
+    return items
+
+
 # ---------------------------------------------------------------------------
 # Firebase (지연 import: --self-test 는 firebase-admin 없이도 동작)
 # ---------------------------------------------------------------------------
@@ -419,6 +577,22 @@ def load_users(db) -> Dict[str, Dict[str, Any]]:
     return users
 
 
+def load_pending_users(db) -> List[Dict[str, Any]]:
+    """승인 대기(status == 'pending') 중인 사용자 목록 (오래 기다린 순)."""
+    items: List[Dict[str, Any]] = []
+    for doc in db.collection("users").where("status", "==", "pending").stream():
+        data = doc.to_dict() or {}
+        data["_docId"] = doc.id
+        if data.get("status") != "pending":
+            continue
+        # users 문서 ID 가 곧 이름이지만, name 이 비어 있으면 문서 ID 로 채웁니다.
+        if not (data.get("name") or "").strip() and doc.id:
+            data["name"] = doc.id
+        items.append(data)
+    items.sort(key=lambda u: (pending_sort_ms(u), pending_user_key(u)))
+    return items
+
+
 # ---------------------------------------------------------------------------
 # 발송
 # ---------------------------------------------------------------------------
@@ -430,17 +604,7 @@ def push_to_tokens(messaging, tokens: List[str], item: Dict[str, Any], base_url:
     link = absolute_link(base_url, msg["url"])
     icon_url = absolute_link(base_url, "icons/icon-192.png")
 
-    data_payload = {
-        "title": msg["title"],
-        "body": msg["body"],
-        "url": msg["url"],
-        "tag": msg["tag"],
-        "date": msg["date"],
-        "name": msg["name"],
-        "duties": msg["duties"],
-        "types": msg["types"],
-        "key": item["key"],
-    }
+    data_payload = build_data_payload(item)
 
     invalid_errors = tuple(
         cls
@@ -543,6 +707,151 @@ def cleanup_old_logs(db, now: dt.datetime, days: int) -> int:
     return removed
 
 
+def process_pending(
+    db,
+    messaging,
+    pending_users: List[Dict[str, Any]],
+    users: Dict[str, Dict[str, Any]],
+    base_url: Optional[str],
+    now: dt.datetime,
+    dry_run: bool = False,
+    verbose: bool = False,
+) -> Dict[str, int]:
+    """
+    승인 대기(pending) 중인 신규 등록 요청을 모든 관리자 기기로 알립니다.
+      · 대기자마다 알림 1건 (중복 방지 키 = sentLogs 문서 ID pending__{이름}__{createdAt})
+      · 이미 알림을 보냈거나(ok=True) 시도 한도를 채운 대기자는 건너뜁니다(중복).
+      · 관리자 기기(fcmTokens)가 하나도 없으면 발송 없이 skipped 로그만 남깁니다.
+      · dry_run 이면 FCM 전송·sentLogs 쓰기 없이 로그만 출력합니다.
+    반환: {'pending', 'sent', 'skipped', 'duplicate', 'failed'}
+    """
+    counts = {"pending": len(pending_users), "sent": 0, "skipped": 0, "duplicate": 0, "failed": 0}
+    if not pending_users:
+        print("승인 대기 없음 — 관리자에게 보낼 알림이 없습니다.")
+        return counts
+
+    admins = select_admin_recipients(list(users.values()))
+    devices = admin_device_list(admins)
+    tokens = [token for token, _ in devices]
+    named = [u for u in pending_users if pending_user_name(u)]
+    print("승인 대기 %d명 · 알림 받을 관리자 %d명(%s) · 관리자 기기 %d대" % (
+        len(pending_users), len(admins),
+        ", ".join(pending_user_name(a) for a in admins) or "없음", len(tokens),
+    ))
+    if verbose:
+        for user in named:
+            print("  · %s | %s" % (pending_user_key(user), pending_user_name(user)))
+
+    # 대기자별 이전 발송 기록 읽기 (문서 ID = 중복 방지 키)
+    existing_logs: Dict[str, Optional[Dict[str, Any]]] = {}
+    unreadable = set()
+    for user in named:
+        key = pending_user_key(user)
+        if key in existing_logs or key in unreadable:
+            continue
+        try:
+            snap = db.collection("sentLogs").document(key).get()
+        except Exception as exc:  # noqa: BLE001
+            print("  ! sentLogs 읽기 실패 (%s): %s" % (key, exc))
+            unreadable.add(key)  # 이번에는 보내지 않고 다음 실행에서 다시 확인
+            continue
+        existing_logs[key] = (snap.to_dict() or {}) if snap.exists else None
+
+    checkable = [u for u in named if pending_user_key(u) not in unreadable]
+    items = collect_pending_notifications(checkable, existing_logs)
+    counts["duplicate"] = len(checkable) - len(items)
+
+    for item in items:
+        key = item["key"]
+        user = item["user"]
+        msg = item["message"]
+        prev = item["prev"] or {}
+        try:
+            prev_attempts = int(prev.get("attempts") or 0)
+        except (TypeError, ValueError):
+            prev_attempts = 0
+
+        base_doc: Dict[str, Any] = {
+            "key": key,
+            "kind": "pending",
+            "date": "",
+            "name": msg["name"],
+            "duties": msg["duties"],
+            "types": msg["types"],
+            "title": msg["title"],
+            "body": msg["body"],
+            "pendingName": msg["name"],
+            "pendingCreatedAt": user.get("createdAt"),
+            "sentAtMs": int(now.timestamp() * 1000),
+            "sentAtIso": now.isoformat(),
+        }
+
+        if not tokens:
+            print("  - 건너뜀 %s — 관리자 알림 기기(fcmTokens)가 없음" % key)
+            counts["skipped"] += 1
+            if not dry_run:
+                try:
+                    db.collection("sentLogs").document(key).set(dict(
+                        base_doc, ok=False, status="skipped", reason="관리자 알림 기기 없음",
+                        attempts=MAX_ATTEMPTS, tokenCount=0, successCount=0, failureCount=0,
+                    ))
+                except Exception as exc:  # noqa: BLE001
+                    print("    ! 기록 실패: %s" % exc)
+            continue
+
+        if dry_run:
+            print("  * [dry-run] %s | %s | 관리자 %d명 기기 %d대\n      %s\n      %s" % (
+                key, msg["name"], len(admins), len(tokens), msg["title"], msg["body"]))
+            counts["sent"] += 1
+            continue
+
+        ok_count, invalid_tokens, errors, message_ids = push_to_tokens(messaging, tokens, item, base_url)
+        ok = ok_count > 0
+        attempts = prev_attempts + 1
+        if ok:
+            counts["sent"] += 1
+            print("  ✓ 승인 대기 알림 발송 %s | %s | 기기 %d/%d대" % (key, msg["name"], ok_count, len(tokens)))
+        else:
+            counts["failed"] += 1
+            print("  ✗ 승인 대기 알림 실패 %s | %s | %d대 모두 실패: %s" % (
+                key, msg["name"], len(tokens), "; ".join(errors[:2])))
+
+        try:
+            db.collection("sentLogs").document(key).set(dict(
+                base_doc,
+                ok=ok,
+                status="sent" if ok else "failed",
+                attempts=attempts,
+                tokenCount=len(tokens),
+                successCount=ok_count,
+                failureCount=len(errors),
+                messageIds=message_ids[:3],
+                errors=errors[:5],
+                invalidTokensRemoved=len(invalid_tokens),
+            ))
+        except Exception as exc:  # noqa: BLE001
+            print("    ! 발송 기록 저장 실패: %s" % exc)
+
+        if invalid_tokens:
+            bad = set(invalid_tokens)
+            bad_by_admin: Dict[int, Tuple[Dict[str, Any], List[str]]] = {}
+            for token, admin in devices:
+                if token not in bad:
+                    continue
+                slot = bad_by_admin.get(id(admin))
+                if slot is None:
+                    slot = (admin, [])
+                    bad_by_admin[id(admin)] = slot
+                slot[1].append(token)
+            for admin, admin_bad in bad_by_admin.values():
+                remove_tokens(db, admin, admin_bad)
+            print("    · 관리자 무효 토큰 %d개를 사용자 문서에서 정리했습니다." % len(invalid_tokens))
+
+    print("승인 대기 알림: 발송 %d · 건너뜀 %d · 이미 알림/한도 초과 %d · 실패 %d" % (
+        counts["sent"], counts["skipped"], counts["duplicate"], counts["failed"]))
+    return counts
+
+
 def run(
     dry_run: bool = False,
     now: Optional[dt.datetime] = None,
@@ -550,7 +859,7 @@ def run(
     cleanup_days: int = 90,
     verbose: bool = False,
 ) -> int:
-    """한 번 실행. 반환값: 발송(또는 dry-run 대상) 건수."""
+    """한 번 실행. 반환값: 발송(또는 dry-run 대상) 건수 (임명 + 승인 대기)."""
     now = now or kst_now()
     db, messaging, project_id = init_firebase()
     base_url = resolve_base_url(project_id)
@@ -562,8 +871,10 @@ def run(
 
     assignments = load_assignments(db)
     users = load_users(db)
+    pending_users = load_pending_users(db)
     due = collect_due(assignments, users, now, grace_minutes)
-    print("임명표 %d개 · 승인 사용자 %d명 · 지금 보낼 알림 %d건" % (len(assignments), len(users), len(due)))
+    print("임명표 %d개 · 승인 사용자 %d명 · 지금 보낼 알림 %d건 · 승인 대기 %d명" % (
+        len(assignments), len(users), len(due), len(pending_users)))
     if verbose:
         for item in due:
             print("  · %s | %s | %s" % (item["key"], item["at"].strftime("%m-%d %H:%M"), item["message"]["title"]))
@@ -653,6 +964,12 @@ def run(
             remove_tokens(db, item["user"], invalid_tokens)
             print("    · 무효 토큰 %d개를 사용자 문서에서 정리했습니다." % len(invalid_tokens))
 
+    print("")
+    print("== 승인 대기(관리자) 알림 ==")
+    pending_counts = process_pending(
+        db, messaging, pending_users, users, base_url, now, dry_run=dry_run, verbose=verbose
+    )
+
     removed = 0
     if not dry_run and cleanup_days > 0:
         removed = cleanup_old_logs(db, now, cleanup_days)
@@ -660,7 +977,7 @@ def run(
     print("완료: 발송 %d · 건너뜀 %d · 이미 발송됨/한도 초과 %d · 실패 %d%s" % (
         sent, skipped, duplicate, failed, (" · 오래된 로그 정리 %d" % removed) if removed else ""
     ))
-    return sent
+    return sent + pending_counts["sent"]
 
 
 # ---------------------------------------------------------------------------
@@ -764,6 +1081,183 @@ def run_self_test() -> int:
     # 8) 설정 꺼진 항목은 발송 안 함
     off = {k: False for k in NOTIFY_ORDER}
     check("모든 설정 꺼짐 → 트리거 없음", triggers_for(thu, ["audio"], off), [])
+
+    # ------------------------------------------------------------------
+    # 9) 승인 대기(pending) → 관리자 알림
+    # ------------------------------------------------------------------
+    admin_with_token = {"name": "박지민", "role": "admin", "status": "approved", "fcmTokens": [{"token": "admin-token-1"}]}
+    admin_no_token = {"name": "김관리", "role": "admin", "status": "approved", "fcmTokens": []}
+    admin_pending = {"name": "신임관리", "role": "admin", "status": "pending", "fcmTokens": [{"token": "admin-token-2"}]}
+    member_user = {"name": "이학남", "role": "member", "status": "approved", "fcmTokens": [{"token": "member-token-1"}]}
+    pending_member = {"name": "홍길동", "role": "member", "status": "pending", "createdAt": 1767261600000, "fcmTokens": []}
+    all_users = {"박지민": admin_with_token, "김관리": admin_no_token, "신임관리": admin_pending, "이학남": member_user, "홍길동": pending_member}
+    order_users = list(all_users.values())
+
+    # 9-1) 대기자가 없으면 알림 0건
+    check("승인 대기 없음 → 알림 0건", collect_pending_notifications([], {}), [])
+
+    # 9-2) 관리자 대상: role=admin · status=approved · fcmTokens 보유만 (일반 회원·토큰 없는 관리자·미승인 관리자 제외)
+    check("관리자 알림 대상", [a["name"] for a in select_admin_recipients(order_users)], ["박지민"])
+    admin_devices = admin_device_list(select_admin_recipients(order_users))
+    check("관리자 기기 토큰만", [t for t, _ in admin_devices], ["admin-token-1"])
+    check("일반 회원 기기 제외", any(t == "member-token-1" for t, _ in admin_devices), False)
+    check("토큰 없는 관리자·미승인 관리자 제외", [a["name"] for a in select_admin_recipients([admin_no_token, admin_pending])], [])
+    check("관리자 기기 0개 → 기기 목록 비어 있음", admin_device_list(select_admin_recipients([admin_no_token])), [])
+    multi_admins = select_admin_recipients([
+        admin_with_token,
+        {"name": "부관리", "role": "admin", "status": "approved", "fcmTokens": ["admin-token-3", "admin-token-1"]},
+    ])
+    check("관리자 2명 → 기기 토큰 합침(중복 제거)", [t for t, _ in admin_device_list(multi_admins)], ["admin-token-1", "admin-token-3"])
+
+    # 9-3) 1명 pending → 알림 1건, 문구·타입·클릭 링크
+    items1 = collect_pending_notifications([pending_member], {})
+    check("대기자 1명 → 알림 1건", len(items1), 1)
+    check("승인 대기 중복 방지 키", items1[0]["key"], "pending__홍길동__1767261600000")
+    check("승인 대기 알림 제목", items1[0]["message"]["title"], "새 등록 승인 요청")
+    check("승인 대기 알림 본문", items1[0]["message"]["body"], "홍길동님이 등록 승인을 요청했습니다. 관리자 탭에서 확인해 주세요.")
+    check("승인 대기 data.type", build_data_payload(items1[0]).get("type"), "pending_user")
+    check("승인 대기 클릭 링크", absolute_link("https://cda.web.app/", items1[0]["message"]["url"]), "https://cda.web.app/?tab=admin")
+    check("기존 임명 알림 data 에 type 없음", "type" in build_data_payload({"key": "k", "message": m1}), False)
+    check("기존 임명 알림 data url 그대로", build_data_payload({"key": "k", "message": m1})["url"], "./?tab=my&date=2027-01-07")
+
+    # 9-4) 중복 방지 키 — createdAt 없으면 0, 다시 요청하면 새 키
+    check("createdAt 없음 → 키 끝 __0", pending_user_key({"name": "홍길동"}), "pending__홍길동__0")
+    check("다시 요청(새 createdAt) → 다른 키", pending_user_key({"name": "홍길동", "createdAt": 1767269999000}) != items1[0]["key"], True)
+    logs_sent = {items1[0]["key"]: {"ok": True, "attempts": 1, "status": "sent"}}
+    check("이미 알림 보낸 대기자 → 다시 안 보냄", collect_pending_notifications([pending_member], logs_sent), [])
+    check("실패 1회 → 다음 실행에 재시도", len(collect_pending_notifications([pending_member], {items1[0]["key"]: {"ok": False, "attempts": 1}})), 1)
+    check("실패 한도(3회) → 제외", collect_pending_notifications([pending_member], {items1[0]["key"]: {"ok": False, "attempts": MAX_ATTEMPTS}}), [])
+    check("건너뜀(skipped) 기록 → 제외", collect_pending_notifications([pending_member], {items1[0]["key"]: {"ok": False, "attempts": MAX_ATTEMPTS, "status": "skipped"}}), [])
+    again = {"name": "홍길동", "role": "member", "status": "pending", "createdAt": 1767269999000}
+    check("거절 후 다시 요청 → 새 키로 1건", [i["key"] for i in collect_pending_notifications([again], logs_sent)], ["pending__홍길동__1767269999000"])
+    other = {"name": "김신규", "role": "member", "status": "pending", "createdAt": 1767261600000}
+    check("대기자 2명 → 각각 1건(키 다름)", sorted(i["key"] for i in collect_pending_notifications([other, pending_member], {})), ["pending__김신규__1767261600000", "pending__홍길동__1767261600000"])
+    check("대기자 2명 중 이미 알린 사람만 제외", [i["key"] for i in collect_pending_notifications([other, pending_member], logs_sent)], ["pending__김신규__1767261600000"])
+
+    # 9-5) process_pending — 실제 발송 대상·sentLogs 기록·dry-run·관리자 기기 0개 (가짜 Firebase로 검사)
+    import contextlib
+    import io
+
+    class _FakeSnap:
+        def __init__(self, data):
+            self._data = data
+            self.exists = data is not None
+
+        def to_dict(self):
+            return dict(self._data) if self._data is not None else None
+
+    class _FakeDoc:
+        def __init__(self, store, key):
+            self._store, self._key = store, key
+
+        def get(self):
+            return _FakeSnap(self._store.get(self._key))
+
+        def set(self, data):
+            self._store[self._key] = dict(data)
+
+    class _FakeLogs:
+        def __init__(self, store):
+            self._store = store
+
+        def document(self, key):
+            return _FakeDoc(self._store, key)
+
+    class _FakeDB:
+        def __init__(self):
+            self.logs = {}
+
+        def collection(self, name):
+            if name != "sentLogs":
+                raise AssertionError("예상치 못한 컬렉션: %s" % name)
+            return _FakeLogs(self.logs)
+
+    class _FakeMessaging:
+        class WebpushNotification:
+            def __init__(self, **kw):
+                self.kw = kw
+
+        class WebpushFCMOptions:
+            def __init__(self, **kw):
+                self.kw = kw
+
+        class WebpushConfig:
+            def __init__(self, **kw):
+                self.kw = kw
+
+        class Notification:
+            def __init__(self, **kw):
+                self.kw = kw
+
+        class UnregisteredError(Exception):
+            pass
+
+        class SenderIdMismatchError(Exception):
+            pass
+
+        class InvalidArgumentError(Exception):
+            pass
+
+        class Message:
+            def __init__(self, **kw):
+                self.kw = kw
+
+        def __init__(self):
+            self.sent = []
+
+        def send(self, message):
+            self.sent.append(message)
+            return "fake-message-%d" % len(self.sent)
+
+    now_t = dt.datetime(2027, 1, 1, 20, 40, tzinfo=KST)
+
+    # pending 없음 → 발송 0건
+    empty_db, empty_msg = _FakeDB(), _FakeMessaging()
+    with contextlib.redirect_stdout(io.StringIO()):
+        c0 = process_pending(empty_db, empty_msg, [], all_users, "https://cda.web.app/", now_t)
+    check("pending 없음 → process_pending 발송 0건", (c0["sent"], len(empty_msg.sent), empty_db.logs), (0, 0, {}))
+
+    # 1명 pending → 관리자 1명 기기에만 발송, 일반 회원 기기 제외
+    fake_db, fake_msg = _FakeDB(), _FakeMessaging()
+    with contextlib.redirect_stdout(io.StringIO()):
+        c1 = process_pending(fake_db, fake_msg, [pending_member], all_users, "https://cda.web.app/", now_t)
+    check("1명 pending → 관리자 기기 1대에만 1건 발송", len(fake_msg.sent), 1)
+    check("발송 토큰은 관리자 기기", fake_msg.sent[0].kw.get("fid"), "admin-token-1")
+    check("일반 회원 토큰으로는 발송 안 함", [m.kw.get("fid") for m in fake_msg.sent if m.kw.get("fid") == "member-token-1"], [])
+    check("발송 data.type = pending_user", (fake_msg.sent[0].kw.get("data") or {}).get("type"), "pending_user")
+    check("발송 제목", fake_msg.sent[0].kw["notification"].kw["title"], "새 등록 승인 요청")
+    check("클릭 링크", fake_msg.sent[0].kw["webpush"].kw["fcm_options"].kw["link"], "https://cda.web.app/?tab=admin")
+    sent_log = fake_db.logs.get("pending__홍길동__1767261600000", {})
+    check("sentLogs 에 중복 방지 키로 기록(ok)", (sent_log.get("ok"), sent_log.get("kind")), (True, "pending"))
+    check("process_pending 반환값", (c1["sent"], c1["skipped"], c1["duplicate"], c1["failed"]), (1, 0, 0, 0))
+    with contextlib.redirect_stdout(io.StringIO()):
+        c2 = process_pending(fake_db, fake_msg, [pending_member], all_users, "https://cda.web.app/", now_t)
+    check("같은 pending 재실행 → 추가 발송 없음", len(fake_msg.sent), 1)
+    check("재실행 → 중복 1건으로 셈", (c2["sent"], c2["duplicate"]), (0, 1))
+
+    # dry-run → FCM 전송·sentLogs 쓰기 없음
+    dry_db, dry_msg = _FakeDB(), _FakeMessaging()
+    dry_out = io.StringIO()
+    with contextlib.redirect_stdout(dry_out):
+        c3 = process_pending(dry_db, dry_msg, [pending_member], all_users, "https://cda.web.app/", now_t, dry_run=True)
+    check("dry-run → FCM 발송 0건", len(dry_msg.sent), 0)
+    check("dry-run → sentLogs 쓰기 없음", dry_db.logs, {})
+    check("dry-run → 로그에 [dry-run] 출력", "[dry-run]" in dry_out.getvalue(), True)
+    check("dry-run → 보낼 건수는 셈", c3["sent"], 1)
+
+    # 관리자 기기(fcmTokens) 0개 → skipped 로그만 남기고 반복 시도 안 함
+    no_token_users = {"박지민": admin_no_token}
+    skip_db, skip_msg = _FakeDB(), _FakeMessaging()
+    skip_out = io.StringIO()
+    with contextlib.redirect_stdout(skip_out):
+        c4 = process_pending(skip_db, skip_msg, [pending_member], no_token_users, "https://cda.web.app/", now_t)
+    check("관리자 기기 0개 → 발송 0 · 건너뜀 1", (len(skip_msg.sent), c4["skipped"]), (0, 1))
+    skip_log = skip_db.logs.get("pending__홍길동__1767261600000", {})
+    check("관리자 기기 0개 → skipped 기록(시도 한도 채움)", (skip_log.get("status"), skip_log.get("attempts")), ("skipped", MAX_ATTEMPTS))
+    check("관리자 기기 0개 → 로그에 건너뜀 출력", "건너뜀" in skip_out.getvalue(), True)
+    with contextlib.redirect_stdout(io.StringIO()):
+        c5 = process_pending(skip_db, skip_msg, [pending_member], no_token_users, "https://cda.web.app/", now_t)
+    check("관리자 기기 0개 재실행 → 반복 시도 없음(중복 1)", (c5["skipped"], c5["duplicate"], len(skip_msg.sent)), (0, 1, 0))
 
     print("\n결과: %s" % ("모두 통과" if FAILURES == 0 else "%d개 실패" % FAILURES))
     return 0 if FAILURES == 0 else 1
