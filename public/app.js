@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.0.6';
+  var APP_VERSION = '2.0.7';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -2234,9 +2234,10 @@
     var dutyLabel = isHero
       ? ((DUTY_META[key] && DUTY_META[key].label) || String(key))
       : mine.map(function (k) { return (DUTY_META[k] && DUTY_META[k].label) || k; }).join('·');
+    var upcomingExtra = isWeekendAssignment(a) ? HELP_UPCOMING_REASONS : ['병가', '기타'];
     var reasons = isHero
       ? helpReasonsFor(a)
-      : helpReasonsFor(a).concat(HELP_UPCOMING_REASONS);
+      : helpReasonsFor(a).concat(upcomingExtra);
     helpModal = {
       source: isHero ? 'hero' : 'upcoming',
       assignmentId: a.id || a.date,
