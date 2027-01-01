@@ -1,5 +1,5 @@
 /*
- * 앰프/마이크 임명 — app.js
+ * 앰프•마이크 임명 — app.js
  * ---------------------------------------------------------------------------
  * · 로컬 테스트 모드(localStorage)와 Firebase 모드(Firestore)를 같은 코드로 동작시킵니다.
  * · 로그인/승인: 이름 + 비밀번호(SHA-256 + 사용자별 salt). 관리자가 승인해야 로그인됩니다.
@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.9.1';
+  var APP_VERSION = '1.9.2';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1018,7 +1018,7 @@
     return '' +
       '<header class="topbar"><div class="topbar-inner">' +
         '<div class="brand"><img class="brand-logo" src="icons/icon-192.png" alt="">' +
-          '<div class="brand-text"><div class="brand-title">앰프/마이크 임명</div>' +
+          '<div class="brand-text"><div class="brand-title">앰프•마이크 임명</div>' +
           '<div class="brand-sub">2027 · 오디오·비디오 · 이동 마이크</div></div></div>' +
         '<div class="topbar-right">' + modeBadgeHtml() +
           '<span class="user-pill" title="로그인한 이름">' + esc(state.user.name) + '</span>' +
@@ -1104,7 +1104,7 @@
       '<div class="auth-wrap"><div class="auth-card">' +
         '<div class="auth-head">' +
           '<img class="auth-logo" src="icons/icon-192.png" alt="">' +
-          '<h1 class="auth-title">앰프/마이크 임명</h1>' +
+          '<h1 class="auth-title">앰프•마이크 임명</h1>' +
           '<p class="auth-sub">오디오·비디오 · 이동 마이크 임명을 미리 알려 드려요</p>' +
         '</div>' +
         (state.authView === 'pending-sent' ? '' :
@@ -1188,9 +1188,9 @@
     if (!meta || meta.group === 'mic') return 'mic';
     return key === 'video' ? 'video' : 'audio';
   }
-  /* v1.5.2: 목록 카드 역할 칩 아이콘 — 오디오(스피커) · 비디오(캠코더) · 이동 마이크(마이크) */
+  /* v1.9.2: 오디오 아이콘을 앱 아이콘의 5줄 음높낮이(사운드 바)로 통일 */
   var ROLE_ICON_SVG = {
-    audio: '<svg class="role-chip-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9.5h3.6L12 6.2v11.6l-4.4-3.3H4z"/><path d="M15.5 9.3a3.8 3.8 0 0 1 0 5.4"/><path d="M18.2 6.8a7.4 7.4 0 0 1 0 10.4"/></svg>',
+    audio: '<svg class="role-chip-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>',
     video: '<svg class="role-chip-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3.2" y="6.8" width="11.6" height="10.4" rx="2.4"/><path d="M14.8 10.6l5.4-3v8.8l-5.4-3"/></svg>',
     mic: '<svg class="role-chip-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="3.2" width="6" height="10.6" rx="3"/><path d="M5.6 11.2a6.4 6.4 0 0 0 12.8 0"/><path d="M12 17.6v3.2"/></svg>'
   };
@@ -1522,7 +1522,7 @@
         '<ol class="steps">' +
           '<li>Safari 하단 가운데의 <b>공유</b> 버튼(□↑)을 누릅니다.</li>' +
           '<li>목록을 내려 <b>홈 화면에 추가</b>를 누르고, 오른쪽 위 <b>추가</b>를 누릅니다.</li>' +
-          '<li>홈 화면에 생긴 <b>앰프/마이크 임명</b> 아이콘으로 앱을 연 뒤, 이 화면에서 <b>알림 켜기</b>를 누릅니다.</li>' +
+          '<li>홈 화면에 생긴 <b>앰프•마이크 임명</b> 아이콘으로 앱을 연 뒤, 이 화면에서 <b>알림 켜기</b>를 누릅니다.</li>' +
         '</ol></div>';
     }
 
@@ -1546,7 +1546,7 @@
         '<button type="button" class="btn btn-primary' + ((!enabled && state.highlightEnablePush) ? ' is-soft-pulse' : '') + '" data-action="enable-push" id="btn-enable-push">' + (enabled ? '알림 다시 연결' : '알림 켜기') + '</button>' +
         '<button type="button" class="btn btn-secondary" data-action="send-test" id="btn-send-test">테스트 알림 보내기</button>' +
       '</div>' +
-      (sup.perm === 'denied' ? '<div class="warn-box" style="margin-top:10px"><b>알림이 차단되어 있습니다.</b> 브라우저(또는 아이폰 설정 → 알림 → 앰프/마이크 임명)에서 이 사이트의 알림을 허용으로 바꾼 뒤 다시 시도해 주세요.</div>' : '') +
+      (sup.perm === 'denied' ? '<div class="warn-box" style="margin-top:10px"><b>알림이 차단되어 있습니다.</b> 브라우저(또는 아이폰 설정 → 알림 → 앰프•마이크 임명)에서 이 사이트의 알림을 허용으로 바꾼 뒤 다시 시도해 주세요.</div>' : '') +
       (!sup.hasSW || !sup.secure ? '<div class="warn-box" style="margin-top:10px"><b>이 주소에서는 알림을 켤 수 없습니다.</b> 알림은 HTTPS 주소(Firebase 배포 주소)에서만 동작합니다.<br>' + esc(MODE === 'local' ? '로컬 테스트 모드에서도 이 브라우저에 한해 알림 권한을 시험해 볼 수 있지만, 실제 자동 알림은 Firebase 배포 후에 동작합니다.' : '') + '</div>' : '') +
       (MODE === 'local' ? '<div class="info-box" style="margin-top:10px"><b>로컬 테스트 모드 안내</b><br>지금은 이 브라우저에만 저장되며 <b>자동 예약 발송은 실행되지 않습니다</b>. [테스트 알림 보내기]로 기기 알림 표시를 확인할 수 있고, 아래 <b>예정 알림 미리보기</b>로 배포 후 실제 발송될 시각을 확인할 수 있습니다.</div>' : '') +
     '</div>';
@@ -1583,7 +1583,7 @@
         '<ol class="steps">' +
           '<li>브라우저 오른쪽 위 메뉴(⋮)를 누릅니다.</li>' +
           '<li><b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누릅니다.</li>' +
-          '<li>홈 화면에 생긴 <b>앰프/마이크 임명</b> 아이콘으로 열고, 이 화면에서 <b>알림 켜기</b>를 누릅니다.</li>' +
+          '<li>홈 화면에 생긴 <b>앰프•마이크 임명</b> 아이콘으로 열고, 이 화면에서 <b>알림 켜기</b>를 누릅니다.</li>' +
         '</ol></div></details>';
     } else if (sup.standalone) {
       html += '<p class="note-line center">홈 화면 앱으로 실행 중입니다. 이 상태에서 [알림 켜기]를 누르면 아이폰에서도 푸시 알림을 받을 수 있습니다.</p>';
@@ -1607,7 +1607,7 @@
 
   // 계정 · 관리자 화면 맨 아래에 붙는 앱 버전 줄
   function versionNoteHtml() {
-    return '<p class="note-line center">앰프/마이크 임명 v' + esc(APP_VERSION) + (MODE === 'local' ? ' · 로컬 테스트 모드' : '') + '</p>';
+    return '<p class="note-line center">앰프•마이크 임명 v' + esc(APP_VERSION) + (MODE === 'local' ? ' · 로컬 테스트 모드' : '') + '</p>';
   }
 
   /* =========================================================================
@@ -2124,7 +2124,7 @@
       var messaging = firebase.messaging();
       messaging.onMessage(function (payload) {
         var d = (payload && payload.data) || {};
-        var title = d.title || '앰프/마이크 임명';
+        var title = d.title || '앰프•마이크 임명';
         showLocalNotification(title, d.body || '', { tag: d.tag || 'duty-fg', data: { url: d.url || './' } });
         toast(title + ' — ' + (d.body || ''));
       });
@@ -2172,7 +2172,7 @@
     }
     var nowMs = Date.now();
     var mine = state.assignments.filter(function (a) { return dutiesOf(a, state.user.name).length && meetingStartMs(a) + 2 * HOUR_MS >= nowMs; });
-    var title = '[테스트] 앰프/마이크 임명';
+    var title = '[테스트] 앰프•마이크 임명';
     var body = '알림이 정상적으로 도착했습니다. 실제 알림은 임명 시각에 맞춰 이렇게 도착합니다.';
     if (mine.length) {
       var a = mine[0];

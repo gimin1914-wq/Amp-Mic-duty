@@ -11,8 +11,8 @@
  */
 window.DUTY_DATA = {
   "meta": {
-    "appName": "앰프/마이크 임명",
-    "congregation": "앰프/마이크 임명",
+    "appName": "앰프•마이크 임명",
+    "congregation": "앰프•마이크 임명",
     "year": 2027,
     "version": 1,
     "timezone": "Asia/Seoul",

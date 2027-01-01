@@ -1,5 +1,5 @@
 /*
- * 앰프/마이크 임명 — Service Worker (sw.js)  v1.8.8
+ * 앰프•마이크 임명 — Service Worker (sw.js)  v1.9.2
  * ---------------------------------------------------------------------------
  * 1) 오프라인 캐시 · 빠른 첫 화면:
  *      · 앱 껍데기(HTML/CSS/JS/아이콘/설정)는 stale-while-revalidate —
@@ -19,7 +19,7 @@
  */
 'use strict';
 
-var VERSION = '1.9.1';
+var VERSION = '1.9.2';
 var SHELL_CACHE = 'cda-shell-' + VERSION;
 var SDK_PREFIX = 'cda-sdk-';                 // Firebase SDK(고정 버전) 스크립트 전용 캐시 이름 앞부분
 var SDK_CACHE = SDK_PREFIX + '10.12.2';
@@ -111,7 +111,7 @@ try {
       var d = (payload && payload.data) || {};
       // notification 이 있으면 FCM 이 자동으로 표시하므로 중복 표시하지 않습니다.
       if (n.title || n.body) return;
-      return showDutyNotification(d.title || '앰프/마이크 임명', d.body || '', {
+      return showDutyNotification(d.title || '앰프•마이크 임명', d.body || '', {
         tag: d.tag || ('duty-' + (d.date || '')),
         data: { url: d.url || './?tab=my', date: d.date || '' }
       });
@@ -125,7 +125,7 @@ try {
 // Firebase(FCM)를 쓰지 않을 때: 일반 Web Push 페이로드(JSON)를 직접 처리
 if (!FCM_READY) {
   self.addEventListener('push', function (event) {
-    var title = '앰프/마이크 임명';
+    var title = '앰프•마이크 임명';
     var body = '임명 알림이 도착했습니다.';
     var data = { url: './?tab=my', date: '', tag: '' };
     try {
