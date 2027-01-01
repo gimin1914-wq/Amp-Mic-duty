@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.0.3';
+  var APP_VERSION = '2.0.4';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -770,9 +770,10 @@
     }
     state.tableFilter = '';
     if (!opts.silent) state.tab = 'my';
-    // v1.8.1: 알림이 꺼져 있으면 로그인 직후 항상 1회 플로팅 안내 표시 (알림 탭 진입 시 사라지며 주황 강조)
-    if (!opts.silent && !opts.fromCache && state.tab !== 'notify' && !pushEnabledForUser()) {
+    // v2.0.4: 알림이 꺼져 있으면 직접 로그인·자동 접속 모두 앱 진입 시 1회 플로팅 안내 표시
+    if (!state._notifCoachShownThisBoot && state.tab !== 'notify' && !pushEnabledForUser()) {
       state.showNotifCoach = true;
+      state._notifCoachShownThisBoot = true;
     }
     applyUrlParams();
     var jobs = [];
