@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.5.6';
+  var APP_VERSION = '1.5.8';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1479,17 +1479,20 @@
     }
 
     // --- 알림 상태 카드 ---
+    var nowMs = Date.now();
+    var all = upcomingNotificationsForUser(u, state.assignments, nowMs, { includeRecentMs: 0 });
+    var nextAlertText = all.length ? msToDisplay(all[0].atMs).date : '없음';
+    var nextAlertCls = all.length ? '' : 'muted';
     var permText = sup.perm === 'granted' ? '허용됨' : (sup.perm === 'denied' ? '차단됨' : (sup.perm === 'default' ? '아직 묻지 않음' : '지원 안 함'));
     var permCls = sup.perm === 'granted' ? 'st-ok' : (sup.perm === 'denied' ? 'st-bad' : 'st-warn');
     var deviceText = sup.standalone ? '홈 화면 앱' : (sup.ios ? 'Safari 브라우저' : '브라우저');
-    var modeText = MODE === 'firebase' ? 'Firebase 연결' : '로컬 테스트';
     html += '<div class="card">' +
       '<div class="card-head"><div><h3 class="card-title">알림 상태</h3><p class="card-sub">임명 시각에 맞춰 이 기기로 알림을 보내 드립니다.</p></div></div>' +
       '<div class="status-grid">' +
         '<div class="status-tile"><div class="st-label">알림 권한</div><div class="st-value ' + permCls + '">' + permText + '</div></div>' +
         '<div class="status-tile"><div class="st-label">이 기기의 알림</div><div class="st-value ' + (enabled ? 'st-ok' : 'st-warn') + '">' + (enabled ? '켜짐' : '꺼짐') + '</div></div>' +
         '<div class="status-tile"><div class="st-label">실행 방식</div><div class="st-value">' + deviceText + '</div></div>' +
-        '<div class="status-tile"><div class="st-label">저장 모드</div><div class="st-value">' + modeText + '</div></div>' +
+        '<div class="status-tile"><div class="st-label">다음 알림</div><div class="st-value ' + nextAlertCls + '">' + esc(nextAlertText) + '</div></div>' +
       '</div>' +
       '<div class="btn-row" style="margin-top:12px">' +
         '<button type="button" class="btn btn-primary" data-action="enable-push" id="btn-enable-push">' + (enabled ? '알림 다시 연결' : '알림 켜기') + '</button>' +
@@ -1513,8 +1516,6 @@
     '</div>';
 
     // --- 예정 알림 미리보기 ---
-    var nowMs = Date.now();
-    var all = upcomingNotificationsForUser(u, state.assignments, nowMs, { includeRecentMs: 0 });
     var nextFew = all.slice(0, 8);
     html += '<div class="card">' +
       '<div class="card-head"><div><h3 class="card-title">예정 알림 미리보기</h3><p class="card-sub">지금 설정대로라면 이 시각에 알림이 발송됩니다. (한국 시간)</p></div></div>' +
@@ -1526,7 +1527,7 @@
               esc(n.types.map(function (t) { return NOTIFY_TYPES[t].short; }).join(' + ')) + '</div></li>';
           }).join('') + '</ul>'
         : '<p class="muted small" style="margin:0">예정된 알림이 없습니다. 임명표에 배정이 생기면 여기에 표시됩니다.</p>') +
-      '<p class="note-line" style="margin:10px 0 0">발송기는 매 10분마다 실행되며, 예정 시각이 지난 뒤 최대 60분 안에 실행되면 알림을 보냅니다. (GitHub Actions 사정으로 몇 분 늦어질 수 있습니다.)</p>' +
+      '<p class="note-line" style="margin:10px 0 0">발송기는 5분마다 실행되며, 예정 시각에 맞춰 정확하게 알림을 보내 드립니다.</p>' +
     '</div>';
 
     // --- 안내(홈 화면 추가 등) ---
