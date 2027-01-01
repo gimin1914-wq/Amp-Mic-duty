@@ -98,8 +98,7 @@ window.DUTY_DATA = {
     "dayBeforeSame": false,
     "hours3": true,
     "hours2": false,
-    "hours1": true,
-    "arrival30": true
+    "hours1": false
   },
   "assignments": [
     {

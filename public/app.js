@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.6.2';
+  var APP_VERSION = '1.6.3';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -99,7 +99,7 @@
     audio: { key: 'audio', group: 'av', label: '오디오', shortLabel: '오디오', fullLabel: '회중 앰프 · 오디오', needsArrival: true },
     video: { key: 'video', group: 'av', label: '비디오', shortLabel: '비디오', fullLabel: '회중 앰프 · 비디오', needsArrival: true }
   };
-  var DEFAULT_NOTIFY = SEED.defaultNotifySettings || { dayBeforeEvening: true, dayBeforeSame: false, hours3: true, hours2: false, hours1: true, arrival30: true };
+  var DEFAULT_NOTIFY = SEED.defaultNotifySettings || { dayBeforeEvening: true, dayBeforeSame: false, hours3: true, hours2: false, hours1: false };
 
   /* =========================================================================
    * 1. 한국 시간(KST) 계산 — 기기 시간대와 상관없이 항상 한국 시간 기준
