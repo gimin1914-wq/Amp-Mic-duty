@@ -64,14 +64,13 @@ DUTY_LABELS = {
     "audio": "오디오",
     "video": "비디오",
 }
-NOTIFY_ORDER = ("dayBeforeEvening", "dayBeforeSame", "hours3", "hours2", "hours1", "arrival30")
+NOTIFY_ORDER = ("dayBeforeEvening", "dayBeforeSame", "hours3", "hours2", "hours1")
 DEFAULT_NOTIFY = {
     "dayBeforeEvening": True,
     "dayBeforeSame": False,
     "hours3": True,
     "hours2": False,
     "hours1": True,
-    "arrival30": True,
 }
 AV_DUTIES = ("audio", "video")
 
@@ -215,8 +214,6 @@ def triggers_for(
         candidates.append(("hours2", start - dt.timedelta(hours=2)))
     if st["hours1"]:
         candidates.append(("hours1", start - dt.timedelta(hours=1)))
-    if st["arrival30"] and has_av:
-        candidates.append(("arrival30", arrive - dt.timedelta(minutes=30)))
 
     merged: Dict[dt.datetime, List[str]] = {}
     for key, at in candidates:
@@ -1004,7 +1001,7 @@ def run_self_test() -> int:
     # 1) 기본 설정(하루 전 저녁 · 3시간 전 · 1시간 전 · 도착 30분 전) 오디오 담당
     trig = triggers_for(thu, ["audio"], DEFAULT_NOTIFY)
     check("목요일 오디오 트리거 시각", [t["at"].strftime("%m-%d %H:%M") for t in trig], ["01-06 20:00", "01-07 16:30", "01-07 18:30"])
-    check("목요일 오디오 트리거 종류", [t["types"] for t in trig], [["dayBeforeEvening"], ["hours3"], ["hours1", "arrival30"]])
+    check("목요일 오디오 트리거 종류", [t["types"] for t in trig], [["dayBeforeEvening"], ["hours3"], ["hours1"]])
     check("같은 시각(18:30) 합침", len([t for t in trig if t["at"].strftime("%H:%M") == "18:30"]), 1)
 
     # 2) 이동 마이크 담당은 도착 30분 전 알림 없음
@@ -1015,7 +1012,7 @@ def run_self_test() -> int:
     all_on = {k: True for k in NOTIFY_ORDER}
     trig_sun = triggers_for(sun, ["audio"], all_on)
     check("일요일 오디오 전체 트리거", [t["at"].strftime("%m-%d %H:%M") for t in trig_sun], ["01-09 13:00", "01-09 20:00", "01-10 10:00", "01-10 11:00", "01-10 12:00"])
-    check("일요일 12:00 합침", [t["types"] for t in trig_sun][-1], ["hours1", "arrival30"])
+    check("일요일 12:00 합침", [t["types"] for t in trig_sun][-1], ["hours1"])
 
     # 4) 메시지 문구
     m1 = build_message(thu, ["audio"], ["hours3"], "이학남", trig[1]["at"])
@@ -1055,7 +1052,7 @@ def run_self_test() -> int:
     due_1830 = collect_due(assignments, users, t_1830, 60)
     check("18:30 대상", sorted(d["name"] for d in due_1830), ["강현석", "이학남"])
     by_name_1830 = {d["name"]: d for d in due_1830}
-    check("18:30 이학남 = 1시간 전 + 도착 30분 전 합친 알림", by_name_1830["이학남"]["types"], ["hours1", "arrival30"])
+    check("18:30 이학남 = 1시간 전 알림", by_name_1830["이학남"]["types"], ["hours1"])
     check("18:30 이학남 제목", by_name_1830["이학남"]["message"]["title"], "[임명] 오늘 오후 7:30 집회 · 오디오")
     check("18:30 강현석 = 비디오만", by_name_1830["강현석"]["duties"], ["video"])
 
@@ -1067,7 +1064,7 @@ def run_self_test() -> int:
     check("두 임명 합친 알림", by_name_12["강현석"]["duties"], ["mic1", "video"])
     check("두 임명 합친 제목", by_name_12["강현석"]["message"]["title"], "[임명] 오늘 오후 1:00 집회 · 이동 마이크 1·비디오")
     check("두 임명 합친 본문", by_name_12["강현석"]["message"]["body"], "강현석 — 오늘 집회 비디오 담당입니다. 이동 마이크 1 담당입니다.")
-    check("12:00 이학남 합친 종류", by_name_12["이학남"]["types"], ["hours1", "arrival30"])
+    check("12:00 이학남 종류", by_name_12["이학남"]["types"], ["hours1"])
 
     # 7) 승인 안 된 사람은 대상에서 빠짐 (일요일 3시간 전 = 10:00, 강현석 비디오 + 이학남 오디오)
     t_10 = dt.datetime(2027, 1, 10, 10, 0, tzinfo=KST)
