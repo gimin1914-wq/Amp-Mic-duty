@@ -1,5 +1,5 @@
 /*
- * 앰프•마이크 임명 — Service Worker (sw.js)  v2.0.0
+ * 앰프•마이크 임명 — Service Worker (sw.js)  v2.1.0
  * ---------------------------------------------------------------------------
  * 1) 오프라인 캐시 · 빠른 첫 화면:
  *      · 앱 껍데기(HTML/CSS/JS/아이콘/설정)는 stale-while-revalidate —
@@ -13,13 +13,15 @@
  *      · 설정이 없으면(로컬 테스트 모드) 일반 Web Push(JSON)를 받아 직접 표시합니다.
  * 3) 알림 클릭:
  *      · 이 앱이 직접 띄운 알림(data.cdaOwn)은 앱 창을 앞으로 가져오거나 새로 엽니다.
- *      · FCM 이 자동 표시한 알림은 FCM 의 fcm_options.link 처리에 맡깁니다.
+ *      · v2.1.0: Help 알림 클릭 링크(?tab=my&helpId=...)는 주소 그대로 열고, 이미 열린 앱 창이 있으면
+ *        focus + postMessage({ type: 'OPEN_HELP', helpId }) 로 즉시 응답 모달을 엽니다.
+ *      · FCM 이 자동 표시한 알림은 FCM 의 fcm_options.link 처리에 맡깁니다. (링크 = ?tab=my&helpId=...)
  *
  * 참고: Firebase 공식 문서 안내대로 notificationclick 처리는 FCM 스크립트를 불러오기 전에 등록합니다.
  */
 'use strict';
 
-var VERSION = '2.0.8';
+var VERSION = '2.1.0';
 var SHELL_CACHE = 'cda-shell-' + VERSION;
 var SDK_PREFIX = 'cda-sdk-';                 // Firebase SDK(고정 버전) 스크립트 전용 캐시 이름 앞부분
 var SDK_CACHE = SDK_PREFIX + '10.12.2';
@@ -82,13 +84,19 @@ self.addEventListener('notificationclick', function (event) {
   } catch (e) {
     targetUrl = self.registration.scope;
   }
+  // v2.1.0: Help 알림 클릭 링크(?tab=my&helpId=...)이면 helpId 를 꺼내 열린 앱 창에 바로 전달
+  var helpId = '';
+  try { helpId = new URL(targetUrl).searchParams.get('helpId') || ''; } catch (e) {}
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
       for (var i = 0; i < clientList.length; i++) {
         var client = clientList[i];
         if (client.url && client.url.indexOf(self.registration.scope) === 0) {
           return client.focus().then(function () {
-            try { client.postMessage({ type: 'OPEN_TAB', url: targetUrl }); } catch (e) {}
+            try {
+              if (helpId) client.postMessage({ type: 'OPEN_HELP', helpId: helpId, url: targetUrl });
+              else client.postMessage({ type: 'OPEN_TAB', url: targetUrl });
+            } catch (e) {}
           }).catch(function () {});
         }
       }

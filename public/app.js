@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.0.8';
+  var APP_VERSION = '2.1.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -118,6 +118,10 @@
   var HELP_WEEKDAY_REASONS = ['사회', '기도', '10분 연설', '영보찾', '성경 낭독', '실연', '프로', '회중성서연구'];
   var HELP_WEEKEND_REASONS = ['공강', '파사', '낭독', '기도'];
   var HELP_UPCOMING_REASONS = ['외부 강연', '병가', '졸업식', '기타'];
+  // v2.1.0: Help 응답(수락/거부) · 알림 클릭 링크(?helpId=) · 실시간 지원 플로팅 알림
+  var HELP_UNAVAILABLE_REASONS = ['대면 집회 참석 불가', '외부 강연', '병가', '졸업식', '기타'];
+  var HELP_DECLINED_KEY = 'cda_help_declined_v1'; // 거부한 helpId 기록 (localStorage)
+  var HELP_BANNER_MS = 5000; // 지원 소식 플로팅 알림 표시 시간
   var HELP_TRIGGER_URL = '';
   function isWeekendAssignment(a) {
     if (!a) return false;
@@ -442,6 +446,28 @@
     this._persist();
     return Promise.resolve(true);
   };
+  // v2.1.0: Help 요청 하나 읽기
+  LocalStore.prototype.getHelpRequest = function (id) {
+    var list = this.db.helpRequests || [];
+    for (var i = 0; i < list.length; i++) { if (list[i] && list[i].id === id) return Promise.resolve(clone(list[i])); }
+    return Promise.resolve(null);
+  };
+  // v2.1.0: Help 요청 수락 — open 일 때만 accepted 로 바꿉니다 (Firebase runTransaction 과 같은 반환 구조)
+  LocalStore.prototype.acceptHelpRequest = function (id, acceptorName) {
+    var list = this.db.helpRequests || [];
+    var rec = null;
+    for (var i = 0; i < list.length; i++) { if (list[i] && list[i].id === id) { rec = list[i]; break; } }
+    if (!rec) return Promise.resolve({ ok: false, reason: 'missing', request: null });
+    if (rec.status === 'accepted') {
+      return Promise.resolve({ ok: false, reason: 'accepted', acceptedBy: rec.acceptedBy || '', acceptedAt: rec.acceptedAt || 0, request: clone(rec) });
+    }
+    if (rec.status !== 'open') return Promise.resolve({ ok: false, reason: 'closed', status: rec.status, request: clone(rec) });
+    rec.status = 'accepted';
+    rec.acceptedBy = String(acceptorName || '');
+    rec.acceptedAt = Date.now();
+    this._persist();
+    return Promise.resolve({ ok: true, request: clone(rec) });
+  };
   LocalStore.prototype.listAssignments = function () {
     var db = this.db;
     return Promise.resolve(Object.keys(db.assignments).sort().map(function (k) { return clone(db.assignments[k]); }));
@@ -550,6 +576,35 @@
   };
   FirebaseStore.prototype.deleteHelpRequest = function (id) {
     return this.db.collection('helpRequests').doc(id).delete().then(function () { return true; });
+  };
+  // v2.1.0: Help 요청 하나 읽기
+  FirebaseStore.prototype.getHelpRequest = function (id) {
+    return this.db.collection('helpRequests').doc(id).get().then(function (snap) {
+      if (!snap.exists) return null;
+      var d = snap.data() || {};
+      d.id = d.id || snap.id || id;
+      return d;
+    });
+  };
+  // v2.1.0: Help 요청 수락 — runTransaction 으로 status === 'open' 을 확인한 뒤 원자적으로 accepted 로 바꿉니다.
+  //   반환: { ok:true, request } | { ok:false, reason:'accepted', acceptedBy, request } | { ok:false, reason:'closed'|'missing', request }
+  FirebaseStore.prototype.acceptHelpRequest = function (id, acceptorName) {
+    var db = this.db;
+    var ref = db.collection('helpRequests').doc(id);
+    return db.runTransaction(function (tx) {
+      return tx.get(ref).then(function (snap) {
+        if (!snap.exists) return { ok: false, reason: 'missing', request: null };
+        var d = snap.data() || {};
+        d.id = d.id || id;
+        if (d.status === 'accepted') {
+          return { ok: false, reason: 'accepted', acceptedBy: d.acceptedBy || '', acceptedAt: d.acceptedAt || 0, request: d };
+        }
+        if (d.status !== 'open') return { ok: false, reason: 'closed', status: d.status, request: d };
+        var patch = { status: 'accepted', acceptedBy: String(acceptorName || ''), acceptedAt: Date.now() };
+        tx.update(ref, patch);
+        return { ok: true, request: Object.assign({}, d, patch) };
+      });
+    });
   };
   FirebaseStore.prototype.listAssignments = function () {
     return this.db.collection('assignments').get().then(function (q) {
@@ -691,7 +746,8 @@
     urlParamsApplied: false,
     accountAnchor: false,
     config: {}, // v2.0.0: config/app 문서 (helpRequestEnabled · helpTriggerUrl 등)
-    helpRequests: [], // v2.0.0: helpRequests 컬렉션 (내가 보낸 Help 요청 표시용)
+    helpRequests: [], // v2.0.0: helpRequests 컬렉션 (내 Help 요청 · 실시간 지원 현황)
+    pendingHelpId: null, // v2.1.0: 알림 클릭(?helpId=...)으로 전달된 Help 요청 — 로그인 세션이 열리면 응답 모달을 엽니다
     excel: null, // v1.5.0: 엑셀 일괄 등록 폼 상태(열림/종류/연도/월/텍스트/미리보기)
     adminOpenMonths: {} // v1.5.4: 관리자 > 임명표 관리 — 펼쳐 둔 월(예: '2027-01') 기억. 기본은 모두 접힘
   };
@@ -745,6 +801,7 @@
     state.user = null;
     state.users = [];
     state.sentLogs = [];
+    state.helpRequests = [];
     state.excel = null; // 로그아웃 시 엑셀 일괄 등록 입력값도 비움
     state.adminOpenMonths = {}; // v1.5.4: 로그아웃 시 월별 명단 펼침 상태 초기화
     state._userPickedTableKind = false;
@@ -787,12 +844,14 @@
         // v1.5.5: 캐시로 그린 화면과 내용이 똑같으면 다시 그리지 않습니다 (스크롤·포커스 유지)
         saveCacheNow();
         ensureRealtime();
+        consumePendingHelpId(); // v2.1.0: 알림 클릭으로 전달된 Help 요청 응답 모달
         return;
       }
       render(opts.fromCache ? { keepScroll: true } : undefined);
       if (state.focusDate) scrollToFocusDate();
       saveCacheSoon();
       ensureRealtime();
+      consumePendingHelpId(); // v2.1.0: 알림 클릭으로 전달된 Help 요청 응답 모달
     });
   }
 
@@ -832,7 +891,7 @@
     if (!store) return Promise.resolve(state.config);
     return store.getConfig().then(function (cfg) {
       state.config = (cfg && typeof cfg === 'object') ? cfg : {};
-      if (!helpRequestEnabled() && helpModal) closeHelpModal();
+      if (!helpRequestEnabled()) hideAllHelpUi(); // v2.1.0: Help 기능이 꺼지면 모든 Help 모달·배너를 숨김
       saveCacheSoon();
       return state.config;
     }).catch(function (e) {
@@ -843,23 +902,39 @@
   function reloadHelpRequests() {
     if (!store || !state.user) return Promise.resolve([]);
     return store.listHelpRequests().then(function (list) {
-      state.helpRequests = (list || []);
+      state.helpRequests = sortHelpRequests(list || []);
       return state.helpRequests;
     }).catch(function (e) {
       console.warn('Help 요청 불러오기 실패', e);
       return state.helpRequests;
     });
   }
-  function myOpenHelpRequests() {
-    var name = state.user && state.user.name;
-    return (state.helpRequests || []).filter(function (r) {
-      return r && r.status === 'open' && r.requesterName === name;
+  // v2.1.0: Help 요청 정렬 (최신순)
+  function sortHelpRequests(list) {
+    return (list || []).filter(function (r) { return r && r.id; }).sort(function (a, b) {
+      return (b.createdAt || 0) - (a.createdAt || 0) || String(a.id).localeCompare(String(b.id));
     });
   }
-  function hasOpenHelpRequest(assignmentId, dutyKey) {
-    return myOpenHelpRequests().some(function (r) {
-      return r.assignmentId === assignmentId && r.dutyKey === dutyKey;
+  // v2.1.0: 내가 보낸 Help 요청 중 아직 유효한 것 (open 또는 accepted)
+  function myHelpRequestFor(assignmentId, dutyKey) {
+    var name = state.user && state.user.name;
+    var list = (state.helpRequests || []).filter(function (r) {
+      return r && r.requesterName === name && r.assignmentId === assignmentId && r.dutyKey === dutyKey &&
+        (r.status === 'open' || r.status === 'accepted');
     });
+    list.sort(function (a, b) {
+      var ax = a.status === 'accepted' ? 1 : 0, bx = b.status === 'accepted' ? 1 : 0;
+      if (ax !== bx) return bx - ax;
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+    return list[0] || null;
+  }
+  // v2.1.0: Help 버튼 상태 — Help → 요청됨 → 수락됨
+  function helpButtonState(assignmentId, dutyKey) {
+    var req = myHelpRequestFor(assignmentId, dutyKey);
+    if (!req) return { cls: '', label: 'Help' };
+    if (req.status === 'accepted') return { cls: ' is-accepted', label: '수락됨' };
+    return { cls: ' is-sent', label: '요청됨' };
   }
   function loadAdminData() {
     if (!state.user || state.user.role !== 'admin') { state.users = []; state.pendingCount = 0; return Promise.resolve(); }
@@ -1040,6 +1115,12 @@
       return [l.sentAtMs || 0, l.kind || '', l.name || '', l.date || '', l.duties || '', l.types || '', l.ok ? 1 : 0, l.status || '', l.reason || '', l.title || ''].join('|');
     }).join('\n');
   }
+  // v2.1.0: Help 요청 실시간 구독 서명 (상태·수락자 변경 감지)
+  function helpSigList(list) {
+    return (list || []).map(function (r) {
+      return [r.id, r.status || '', r.acceptedBy || '', r.acceptedAt || 0, r.requesterName || '', r.date || '', r.dutyKey || '', r.dutyLabel || '', r.reason || '', r.customReason || ''].join('|');
+    }).join('\n');
+  }
   function snapshotSignature() {
     if (!state.user) return '';
     try {
@@ -1059,6 +1140,7 @@
     (realtime.unsubs || []).forEach(function (fn) { try { fn(); } catch (e) {} });
     realtime.unsubs = [];
     realtime.active = false;
+    realtime.helpReady = false; // v2.1.0: Help 최초 스냅샷 기준 초기화
   }
 
   function realtimeApplyAssignments(list) {
@@ -1093,9 +1175,55 @@
     var afterOn = next.helpRequestEnabled !== false;
     if (beforeOn === afterOn && beforeUrl === afterUrl) return;
     state.config = next;
-    if (!afterOn && helpModal) closeHelpModal();
+    if (!afterOn) hideAllHelpUi(); // v2.1.0: Help 기능이 꺼지면 모든 Help 모달·배너를 숨김
     saveCacheSoon();
     if (state.user) render({ keepScroll: true });
+  }
+  // v2.1.0: helpRequests 실시간 반영
+  //   · 요청자 화면의 버튼 라벨(요청됨 → 수락됨) 즉시 갱신
+  //   · 열어 둔 Help 모달(응답/요청) 상태 즉시 갱신
+  //   · 새로 accepted 된 건이 최초 로드 스냅샷이 아니면 나머지 형제에게 플로팅 알림
+  function realtimeApplyHelpRequests(list) {
+    if (!state.user) return;
+    var next = sortHelpRequests(list || []);
+    var prevList = state.helpRequests || [];
+    var prevById = {};
+    prevList.forEach(function (r) { if (r && r.id) prevById[r.id] = r; });
+    var first = !realtime.helpReady;
+    realtime.helpReady = true;
+    var sigChanged = helpSigList(next) !== helpSigList(prevList);
+    state.helpRequests = next;
+
+    // 열어 둔 Help 응답 모달 갱신 (다른 형제가 먼저 수락한 경우 등)
+    if (helpRespond && !helpRespond.loading) {
+      var fr = findHelpRequestById(helpRespond.id, next);
+      var cur = helpRespond.request;
+      if (fr && (!cur || (cur.status || '') !== (fr.status || '') || (cur.acceptedBy || '') !== (fr.acceptedBy || ''))) {
+        helpRespond.request = fr;
+        helpRespond.notice = '';
+        if (!helpRespond.submitting) renderHelpModal();
+      }
+    }
+    // 열어 둔 Help 요청 모달(요청자) 갱신 — 요청이 수락되면 「{acceptedBy} 님이 수락했습니다.」로 바로 바뀝니다.
+    if (helpModal && helpModal.existing && !helpModal.submitting) {
+      var fex = findHelpRequestById(helpModal.existing.id, next);
+      if (fex && ((fex.status || '') !== (helpModal.existing.status || '') || (fex.acceptedBy || '') !== (helpModal.existing.acceptedBy || ''))) {
+        helpModal.existing = fex;
+        renderHelpModal();
+      }
+    }
+    if (!first) {
+      next.forEach(function (r) {
+        if (!r || r.status !== 'accepted') return;
+        var old = prevById[r.id];
+        if (old && old.status === 'accepted') return;
+        showHelpLiveBanner(r);
+      });
+    }
+    if (sigChanged) {
+      saveCacheSoon();
+      if (state.user) render({ keepScroll: true });
+    }
   }
 
   function ensureRealtime() {
@@ -1125,6 +1253,8 @@
 
     var any = false;
     any = watch('assignments', db.collection('assignments'), realtimeApplyAssignments) || any;
+    // v2.1.0: Help 요청 실시간 구독 — 요청자 버튼(수락됨)·응답 모달·지원 소식 플로팅 알림
+    any = watch('helpRequests', db.collection('helpRequests'), realtimeApplyHelpRequests) || any;
     if (state.user.role === 'admin') {
       any = watch('users', db.collection('users'), realtimeApplyUsers) || any;
       if (isSuperAdmin()) {
@@ -1395,9 +1525,9 @@
           var role = roleOfDuty(k);
           var dutyBox = '<span class="hero-duty">' + (ROLE_ICON_SVG[role] || '') + '<span>' + esc(meta.label) + '</span></span>';
           if (!helpRequestEnabled()) return dutyBox;
-          var hSent = hasOpenHelpRequest(next.id, k);
+          var hBtn = helpButtonState(next.id, k);
           return '<div class="hero-duty-row">' + dutyBox +
-            '<button type="button" class="hero-help-btn' + (hSent ? ' is-sent' : '') + '" data-action="help-open" data-source="hero" data-id="' + esc(next.id) + '" data-duty="' + esc(k) + '">' + (hSent ? '요청됨' : 'Help') + '</button></div>';
+            '<button type="button" class="hero-help-btn' + hBtn.cls + '" data-action="help-open" data-source="hero" data-id="' + esc(next.id) + '" data-duty="' + esc(k) + '">' + hBtn.label + '</button></div>';
         }).join('') + '</div>' +
         (hasAV
           ? '<div class="hero-arrival"><div class="arrival-clock" aria-label="도착 시각 ' + esc(next.arrivalTime) + '">' + esc(next.arrivalTime) + '</div>' +
@@ -1445,9 +1575,9 @@
     var dutiesHtml = '<div class="assign-duties">' + duties.map(dutyChipHtml).join('') + '</div>';
     if (helpOn) {
       var cardKey = duties[0];
-      var cardSent = hasOpenHelpRequest(a.id, cardKey);
+      var cBtn = helpButtonState(a.id, cardKey);
       dutiesHtml = '<div class="assign-foot">' + dutiesHtml +
-        '<button type="button" class="assign-help-btn' + (cardSent ? ' is-sent' : '') + '" data-action="help-open" data-source="upcoming" data-id="' + esc(a.id) + '" data-duty="' + esc(cardKey) + '">' + (cardSent ? '요청됨' : 'Help') + '</button></div>';
+        '<button type="button" class="assign-help-btn' + cBtn.cls + '" data-action="help-open" data-source="upcoming" data-id="' + esc(a.id) + '" data-duty="' + esc(cardKey) + '">' + cBtn.label + '</button></div>';
     }
     return '<div class="' + cls + '" data-date="' + esc(a.date) + '">' +
       '<div class="' + boxCls + '"><div class="db-month">' + (d.getUTCMonth() + 1) + '월</div><div class="db-day">' + d.getUTCDate() + '</div><div class="db-dow">' + DOW_SHORT[dow] + '</div></div>' +
@@ -2256,12 +2386,19 @@
     var myName = state.user.name;
     var snapshot = helpModal;
     store.listHelpRequests().then(function (list) {
-      state.helpRequests = list || [];
+      state.helpRequests = sortHelpRequests(list || []);
       if (!helpModal || helpModal !== snapshot) return;
-      var ex = (list || []).filter(function (r) {
-        return r && r.status === 'open' && r.requesterName === myName &&
+      // v2.1.0: 수락된 요청(accepted)도 함께 찾아 수락됨 상태를 보여 줍니다.
+      var exList = (list || []).filter(function (r) {
+        return r && (r.status === 'open' || r.status === 'accepted') && r.requesterName === myName &&
           r.assignmentId === snapshot.assignmentId && r.dutyKey === snapshot.dutyKey;
-      })[0] || null;
+      });
+      exList.sort(function (a, b) {
+        var ax = a.status === 'accepted' ? 1 : 0, bx = b.status === 'accepted' ? 1 : 0;
+        if (ax !== bx) return bx - ax;
+        return (b.createdAt || 0) - (a.createdAt || 0);
+      });
+      var ex = exList[0] || null;
       helpModal.existing = ex;
       helpModal.loading = false;
       renderHelpModal();
@@ -2279,6 +2416,16 @@
       '<span class="help-meta-duty">' + esc(h.dutyLabel) + '</span></div>';
     if (h.loading) return head + meta + '<div class="help-modal-loading">확인 중…</div>';
     if (h.existing) {
+      // v2.1.0: 요청이 수락되면 「{acceptedBy} 님이 수락했습니다.」 + 닫기 버튼만 (취소 버튼 숨김)
+      if (h.existing.status === 'accepted') {
+        var accBy = String(h.existing.acceptedBy || '').trim();
+        return head + meta +
+          '<div class="help-already help-accepted"><b>' + (accBy ? esc(accBy) + ' 님이 수락했습니다.' : 'Help가 수락되었습니다.') + '</b>' +
+            '<div class="help-already-sub">' + esc(dateLabel(h.date)) + ' · ' + esc(h.dutyLabel) + ' · ' + esc(helpReasonText(h.existing)) + '</div></div>' +
+          '<div class="modal-actions">' +
+            '<button type="button" class="btn btn-secondary" data-action="help-close">닫기</button>' +
+          '</div>';
+      }
       return head + meta +
         '<div class="help-already"><b>이미 Help를 보냈습니다.</b>' +
           '<div class="help-already-sub">' + esc(dateLabel(h.date)) + ' · ' + esc(h.dutyLabel) + ' · ' + esc(helpReasonText(h.existing)) + '</div>' +
@@ -2308,12 +2455,269 @@
       '</div>';
   }
   function renderHelpModal() {
+    if (helpRespond) { openModal(helpRespondHtml()); return; } // v2.1.0: 알림 클릭으로 열린 응답 모달
     if (!helpModal) return;
     openModal(helpModalHtml());
   }
   function closeHelpModal() {
     helpModal = null;
+    helpRespond = null;
     closeModalSilent();
+  }
+  // v2.1.0: Help 기능이 꺼지면 열려 있는 Help 모달·배너를 모두 숨깁니다.
+  function hideAllHelpUi() {
+    closeHelpLiveBanner();
+    state.pendingHelpId = null;
+    if (helpModal || helpRespond) closeHelpModal();
+  }
+
+  /* =========================================================================
+   * 15-3. Help 응답 모달 (v2.1.0) — 푸시 알림 클릭(?helpId=...)으로 열림
+   *   · 수락: Firestore runTransaction / LocalStore 로 open 인지 확인 뒤 원자적으로
+   *           { status:'accepted', acceptedBy, acceptedAt } 으로 바꿉니다.
+   *   · 거부: 서버 데이터는 그대로 두고 localStorage 에만 조용히 기록합니다.
+   *   · 이미 accepted 된 요청이면 「이미 {acceptedBy} 님이 지원했습니다.」 + 닫기 버튼만 보여줍니다.
+   * ========================================================================= */
+  var helpRespond = null;
+  var helpBannerEl = null;
+  var helpBannerTimer = null;
+  var helpBannerShown = {};
+
+  function findHelpRequestById(id, list) {
+    var arr = list || state.helpRequests || [];
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i] && arr[i].id === id) return arr[i];
+    }
+    return null;
+  }
+  function upsertHelpRequestInState(req) {
+    if (!req || !req.id) return;
+    var list = (state.helpRequests || []).slice();
+    var found = false;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === req.id) { list[i] = Object.assign({}, list[i], req); found = true; break; }
+    }
+    if (!found) list.unshift(req);
+    state.helpRequests = list;
+  }
+  // v2.1.0: Help 요청 문구 — send_notifications.py 의 build_help_message 와 같은 규칙
+  function helpRequestPhrase(req) {
+    var requester = String((req && req.requesterName) || '').trim();
+    var raw = String((req && req.reason) || '').trim();
+    var reason = helpReasonText(req);
+    if (HELP_UNAVAILABLE_REASONS.indexOf(raw) !== -1) {
+      return requester + ' · ' + reason + ' / 당일 교대가 필요합니다.';
+    }
+    return requester + ' · ' + reason + '할 동안 대신해줄 형제가 필요합니다.';
+  }
+  function readHelpDeclined() {
+    var out = {};
+    try {
+      var raw = localStorage.getItem(HELP_DECLINED_KEY);
+      if (!raw) return out;
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        out = parsed;
+      } else if (Array.isArray(parsed)) {
+        parsed.forEach(function (id) { if (id) out[String(id)] = Date.now(); });
+      }
+    } catch (e) {}
+    return out;
+  }
+  function isHelpDeclined(id) {
+    if (!id) return false;
+    return Object.prototype.hasOwnProperty.call(readHelpDeclined(), String(id));
+  }
+  function markHelpDeclined(id) {
+    if (!id) return;
+    try {
+      var map = readHelpDeclined();
+      map[String(id)] = Date.now();
+      // 오래된 기록은 100개까지만 유지
+      var keys = Object.keys(map).sort(function (a, b) { return (map[b] || 0) - (map[a] || 0); }).slice(0, 100);
+      var trimmed = {};
+      keys.forEach(function (k) { trimmed[k] = map[k]; });
+      localStorage.setItem(HELP_DECLINED_KEY, JSON.stringify(trimmed));
+    } catch (e) {}
+  }
+  // 알림 클릭으로 전달된 helpId — 로그인 세션이 준비되면 한 번만 꺼내 씁니다.
+  function consumePendingHelpId() {
+    if (!state.pendingHelpId) return;
+    var id = state.pendingHelpId;
+    state.pendingHelpId = null;
+    if (!state.user || !helpRequestEnabled()) return;
+    openHelpRespondModal(id);
+  }
+  function openHelpRespondModal(helpId, opts) {
+    opts = opts || {};
+    helpId = String(helpId || '').trim();
+    if (!helpId || !state.user || !helpRequestEnabled()) return;
+    var cached = findHelpRequestById(helpId);
+    // 이미 거부한 요청은 다시 띄우지 않습니다 (수락됐거나 마감된 요청은 안내를 보여 줍니다).
+    if (!opts.force && cached && cached.status === 'open' && isHelpDeclined(helpId)) return;
+    helpModal = null;
+    helpRespond = {
+      id: helpId,
+      request: cached || null,
+      loading: !cached,
+      submitting: false,
+      force: !!opts.force,
+      notice: ''
+    };
+    renderHelpModal();
+    if (!store) { helpRespond.loading = false; renderHelpModal(); return; }
+    var snap = helpRespond;
+    store.getHelpRequest(helpId).then(function (req) {
+      if (helpRespond !== snap) return;
+      helpRespond.loading = false;
+      helpRespond.request = req || null;
+      if (req) upsertHelpRequestInState(req);
+      if (req && req.status === 'open' && isHelpDeclined(helpId) && !snap.force) {
+        helpRespond = null;
+        closeModalSilent();
+        return;
+      }
+      renderHelpModal();
+    }).catch(function (e) {
+      console.warn('Help 요청 확인 실패', e);
+      if (helpRespond === snap) { helpRespond.loading = false; renderHelpModal(); }
+    });
+  }
+  function helpRespondHtml() {
+    var h = helpRespond;
+    if (!h) return '';
+    var head = '<div class="modal-head"><h3 class="modal-title">Help</h3>' +
+      '<button type="button" class="modal-close" data-action="help-close" aria-label="닫기">✕</button></div>';
+    var closeOnly = '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-action="help-close">닫기</button></div>';
+    if (h.loading) return head + '<div class="help-modal-loading">확인 중…</div>';
+    var req = h.request;
+    if (!req) {
+      return head +
+        '<div class="help-already"><b>' + esc(h.notice || 'Help 요청을 찾을 수 없습니다.') + '</b>' +
+          '<div class="help-already-sub">이미 취소되었거나 삭제된 요청입니다.</div></div>' + closeOnly;
+    }
+    var duty = String(req.dutyLabel || (DUTY_META[req.dutyKey] && DUTY_META[req.dutyKey].label) || req.dutyKey || '').trim();
+    var meta = '<div class="help-modal-meta"><span class="help-meta-date">' + esc(dateShort(req.date)) + '</span>' +
+      '<span class="help-meta-duty">' + esc(duty) + '</span></div>';
+    if (h.notice) {
+      return head + meta + '<div class="help-already"><b>' + esc(h.notice) + '</b></div>' + closeOnly;
+    }
+    var phrase = '<div class="help-respond-phrase">' + esc(helpRequestPhrase(req)) + '</div>';
+    var me = state.user && state.user.name;
+    // 이미 다른 형제가 수락한 경우: 「이미 {acceptedBy} 님이 지원했습니다.」 + 닫기만
+    if (req.status === 'accepted') {
+      var who = String(req.acceptedBy || '').trim();
+      return head + meta + phrase +
+        '<div class="help-already help-accepted"><b>' + (who ? '이미 ' + esc(who) + ' 님이 지원했습니다.' : '이미 지원했습니다.') + '</b></div>' +
+        closeOnly;
+    }
+    if (req.status !== 'open') {
+      return head + meta + '<div class="help-already"><b>이미 마감된 Help 요청입니다.</b></div>' + closeOnly;
+    }
+    if (me && req.requesterName === me) {
+      return head + meta + phrase +
+        '<div class="help-already"><b>내가 보낸 Help 요청입니다.</b>' +
+          '<div class="help-already-sub">아직 지원한 형제가 없습니다. 같은 날 임명이 없는 형제들에게 알림이 갑니다.</div></div>' + closeOnly;
+    }
+    var busy = h.submitting;
+    var requester = String(req.requesterName || '').trim();
+    return head + meta + phrase +
+      '<p class="help-modal-sub">이 Help를 <b>수락</b>하면 ' + esc(requester) + ' 님의 화면에 <b>수락됨</b>으로 표시되고, 나머지 형제들에게 지원 소식이 알려집니다.</p>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn btn-secondary" data-action="help-decline"' + (busy ? ' disabled' : '') + '>거부</button>' +
+        '<button type="button" class="btn btn-primary" data-action="help-accept" id="btn-help-accept"' + (busy ? ' disabled' : '') + '>' + (busy ? '수락 중…' : '수락') + '</button>' +
+      '</div>';
+  }
+  function declineHelpRespond() {
+    if (!helpRespond || helpRespond.submitting) return;
+    markHelpDeclined(helpRespond.id); // 서버 데이터는 건드리지 않음 — 다른 형제는 계속 수락 가능
+    helpRespond = null;
+    closeModalSilent();
+  }
+  function acceptHelpRespond() {
+    if (!helpRespond || helpRespond.submitting) return;
+    if (!helpRequestEnabled()) { closeHelpModal(); return; }
+    if (!store) { toast('서버에 연결 중입니다. 잠시 후 다시 눌러 주세요.', 'err'); return; }
+    var r = helpRespond;
+    if (r.request && r.request.status === 'accepted') { renderHelpModal(); return; }
+    r.submitting = true;
+    r.notice = '';
+    renderHelpModal();
+    store.acceptHelpRequest(r.id, state.user.name).then(function (res) {
+      res = res || {};
+      if (res.request) upsertHelpRequestInState(res.request);
+      if (res.ok) {
+        if (helpRespond === r) { helpRespond = null; closeModalSilent(); }
+        toast('Help를 수락했습니다.', 'ok');
+        if (state.user) render({ keepScroll: true });
+        return;
+      }
+      if (res.reason === 'accepted') {
+        if (helpRespond === r) {
+          var rr = res.request || {};
+          var cur = r.request || {};
+          r.request = Object.assign({}, cur, rr, {
+            status: 'accepted',
+            acceptedBy: rr.acceptedBy || res.acceptedBy || cur.acceptedBy || '',
+            acceptedAt: rr.acceptedAt || res.acceptedAt || cur.acceptedAt || 0
+          });
+          r.submitting = false;
+          renderHelpModal();
+        }
+        if (state.user) render({ keepScroll: true });
+        return;
+      }
+      if (helpRespond === r) {
+        r.submitting = false;
+        r.notice = (res.reason === 'missing') ? 'Help 요청을 찾을 수 없습니다.' : '이미 마감된 Help 요청입니다.';
+        if (res.request) r.request = Object.assign({}, r.request || {}, res.request);
+        renderHelpModal();
+      }
+    }).catch(function (e) {
+      console.warn('Help 수락 실패', e);
+      if (helpRespond === r) { r.submitting = false; renderHelpModal(); }
+      toast('수락하지 못했습니다. 잠시 후 다시 시도해 주세요.', 'err');
+    });
+  }
+
+  /* =========================================================================
+   * 15-4. 실시간 지원 소식 플로팅 알림 (v2.1.0)
+   *   · 요청자·수락자 본인을 제외한 나머지 형제에게
+   *     「{acceptedBy} 님이 {M/D (요일)} {역할} Help에 지원했습니다.」를 약 5초간 보여 줍니다 (탭하면 닫힘).
+   * ========================================================================= */
+  function closeHelpLiveBanner() {
+    if (helpBannerTimer) { clearTimeout(helpBannerTimer); helpBannerTimer = null; }
+    if (helpBannerEl && helpBannerEl.parentNode) helpBannerEl.parentNode.removeChild(helpBannerEl);
+    helpBannerEl = null;
+  }
+  function showHelpLiveBanner(req) {
+    if (!req || !state.user || !helpRequestEnabled()) return;
+    var acceptor = String(req.acceptedBy || '').trim();
+    if (!acceptor) return;
+    if (acceptor === state.user.name) return;      // 수락자 본인 제외
+    if (req.requesterName === state.user.name) return; // 요청자 본인 제외
+    if (helpBannerShown[req.id]) return;
+    helpBannerShown[req.id] = Date.now();
+    var duty = String(req.dutyLabel || (DUTY_META[req.dutyKey] && DUTY_META[req.dutyKey].label) || '').trim();
+    var text = acceptor + ' 님이 ' + dateShort(req.date) + (duty ? ' ' + duty : '') + ' Help에 지원했습니다.';
+    closeHelpLiveBanner();
+    var el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'help-live-banner';
+    el.id = 'help-live-banner';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.title = '탭하면 닫힙니다';
+    el.innerHTML = '<span class="help-live-dot" aria-hidden="true"></span><span class="help-live-text">' + esc(text) + '</span>';
+    el.addEventListener('click', closeHelpLiveBanner);
+    document.body.appendChild(el);
+    helpBannerEl = el;
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(function () { if (helpBannerEl === el) el.classList.add('show'); });
+    } else {
+      el.classList.add('show');
+    }
+    helpBannerTimer = setTimeout(function () { closeHelpLiveBanner(); }, HELP_BANNER_MS);
   }
   function notifyHelpTrigger(requestId) {
     try {
@@ -2355,7 +2759,7 @@
     var snapshot = h;
     store.createHelpRequest(doc).then(function (saved) {
       if (helpModal === snapshot) { helpModal = null; closeModalSilent(); }
-      state.helpRequests = (state.helpRequests || []).concat([saved || doc]);
+      upsertHelpRequestInState(saved || doc);
       toast('Help를 보냈습니다. 같은 날 임명이 없는 형제들에게 알림이 갑니다.', 'ok');
       notifyHelpTrigger((saved && saved.id) || '');
       render({ keepScroll: true });
@@ -2371,7 +2775,7 @@
     if (helpRequestEnabled() === next) { render({ keepScroll: true }); return; }
     store.updateConfig({ helpRequestEnabled: next }).then(function (res) {
       state.config = Object.assign({}, state.config || {}, (res && typeof res === 'object') ? res : { helpRequestEnabled: next }, { helpRequestEnabled: next });
-      if (!next && helpModal) closeHelpModal();
+      if (!next) hideAllHelpUi();
       saveCacheSoon();
       render({ keepScroll: true });
       toast(next ? 'Help 기능을 켰습니다.' : 'Help 기능을 껐습니다.', next ? 'ok' : undefined);
@@ -2898,6 +3302,8 @@
       var p = new URLSearchParams(location.search || '');
       var tab = p.get('tab');
       var date = p.get('date');
+      // v2.1.0: Help 알림 클릭 링크(?tab=my&helpId=...) — 응답 모달을 열기 위해 보관하고 주소에서는 깔끔하게 제거
+      var helpId = String(p.get('helpId') || '').trim();
       if (date && isValidDateStr(date)) {
         state.focusDate = date;
         if (state.tab === 'table') state.tableMonth = monthKey(date);
@@ -2911,27 +3317,58 @@
         }
       }
       if (tab === 'table' && date && isValidDateStr(date)) state.tableMonth = monthKey(date);
+      if (helpId) {
+        state.pendingHelpId = helpId;
+        try {
+          if (window.history && typeof window.history.replaceState === 'function') {
+            var np = new URLSearchParams(location.search || '');
+            np.delete('helpId');
+            var qs = np.toString();
+            window.history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + (location.hash || ''));
+          }
+        } catch (e2) { /* 주소 정리 실패는 무시 */ }
+      }
       state.urlParamsApplied = true;
     } catch (e) { /* 구형 브라우저 무시 */ }
   }
 
   function handleSwMessage(ev) {
     var data = ev && ev.data;
-    if (!data || data.type !== 'OPEN_TAB' || !state.user) return;
+    if (!data || !state.user) return;
+    // v2.1.0: 이미 열린 앱 창에 Help 알림 클릭이 전달된 경우 — 응답 모달을 바로 엽니다.
+    if (data.type === 'OPEN_HELP' && data.helpId) {
+      var directId = String(data.helpId || '').trim();
+      if (!directId) return;
+      state.tab = resolveTab('my') || state.tab;
+      reloadHelpRequests().then(function () {
+        return reloadAssignments();
+      }).then(function () {
+        render({ keepScroll: true });
+        if (helpRequestEnabled()) openHelpRespondModal(directId);
+      }).catch(function () {
+        if (helpRequestEnabled()) openHelpRespondModal(directId);
+      });
+      return;
+    }
+    if (data.type !== 'OPEN_TAB') return;
     try {
       var url = new URL(data.url, location.href);
       var p = new URLSearchParams(url.search || '');
       var tab = p.get('tab') || 'my';
       var date = p.get('date');
+      var helpId = String(p.get('helpId') || '').trim();
       var swTab = resolveTab(tab);
       state.tab = swTab || 'my';
       if (tab === 'account' && state.tab === 'admin') state.accountAnchor = true;
       if (date && isValidDateStr(date)) state.focusDate = date;
-      reloadAssignments().then(function () {
+      reloadHelpRequests().then(function () {
+        return reloadAssignments();
+      }).then(function () {
         if (state.user.role === 'admin') return loadAdminData();
       }).then(function () {
         render();
         scrollToFocusDate();
+        if (helpId && helpRequestEnabled()) openHelpRespondModal(helpId);
       });
     } catch (e) { /* 무시 */ }
   }
@@ -3482,7 +3919,7 @@
     var el = ev.target && ev.target.closest ? ev.target.closest('[data-action]') : null;
     if (!el) {
       var backdrop = ev.target && ev.target.closest ? ev.target.closest('[data-modal-backdrop]') : null;
-      if (backdrop && ev.target === backdrop) { if (helpModal) helpModal = null; resolveConfirm(false); }
+      if (backdrop && ev.target === backdrop) { if (helpModal || helpRespond) { helpModal = null; helpRespond = null; } resolveConfirm(false); }
       return;
     }
     var action = el.getAttribute('data-action');
@@ -3543,8 +3980,11 @@
       return;
     }
     if (action === 'help-close') { closeHelpModal(); return; }
+    // v2.1.0: Help 응답 모달 — 거부(로컬 기록만) / 수락(트랜잭션)
+    if (action === 'help-decline') { declineHelpRespond(); return; }
     if (action === 'help-cancel') {
       if (!helpModal || !helpModal.existing || helpModal.submitting) return;
+      if (helpModal.existing.status === 'accepted') { renderHelpModal(); return; } // 수락된 요청은 취소 불가
       var cancelId = helpModal.existing.id;
       helpModal.submitting = true;
       renderHelpModal();
@@ -3576,6 +4016,7 @@
     if (action === 'modal-cancel') { resolveConfirm(false); return; }
     if (action === 'modal-confirm') { resolveConfirm(true); return; }
     if (action === 'help-confirm') { submitHelpRequest(); return; }
+    if (action === 'help-accept') { acceptHelpRespond(); return; }
     if (action === 'retry-boot') { location.reload(); return; }
 
     // ---- 관리자 ----
@@ -3994,6 +4435,11 @@
     excelParse: excelParse, excelPreviewData: excelPreviewData,
     helpReasonsFor: helpReasonsFor, isWeekendAssignment: isWeekendAssignment, helpRequestEnabled: helpRequestEnabled,
     helpReasonText: helpReasonText, helpTriggerUrl: helpTriggerUrl,
+    helpRequestPhrase: helpRequestPhrase, helpButtonState: helpButtonState,
+    openHelpRespondModal: openHelpRespondModal, realtimeApplyHelpRequests: realtimeApplyHelpRequests,
+    showHelpLiveBanner: showHelpLiveBanner, closeHelpLiveBanner: closeHelpLiveBanner,
+    acceptHelpRespond: acceptHelpRespond, declineHelpRespond: declineHelpRespond,
+    HELP_DECLINED_KEY: HELP_DECLINED_KEY,
     HELP_WEEKDAY_REASONS: HELP_WEEKDAY_REASONS, HELP_WEEKEND_REASONS: HELP_WEEKEND_REASONS, HELP_UPCOMING_REASONS: HELP_UPCOMING_REASONS,
     CACHE_KEY: CACHE_KEY, readCache: readCache, clearCache: clearCache, saveCacheNow: saveCacheNow,
     tryRestoreFromCache: tryRestoreFromCache, ensureRealtime: ensureRealtime, stopRealtime: stopRealtime,

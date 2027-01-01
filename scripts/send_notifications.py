@@ -16,6 +16,7 @@
     승인된 사용자 중 당일 임명이 없고 요청자 본인도 아닌 사람의 기기로
     "[Help] {M/D (요일)} {역할}" · "{요청자} · {사유}할 동안 대신해줄 형제가 필요합니다." 알림을 보냅니다.
     (sentLogs 문서 ID = help__{helpRequest 문서 ID} — 한 번만 발송)
+    알림을 누르면 앱이 열리며 ?tab=my&helpId={문서 ID} 로 수락/거부 응답 모달이 뜹니다. (v2.1.0)
     관리자가 Help 요청 기능을 끄면(config/app.helpRequestEnabled == false) 발송을 건너뜁니다.
 
 실행 예
@@ -612,6 +613,15 @@ def select_help_recipients(
 HELP_UNAVAILABLE_REASONS = ("대면 집회 참석 불가", "외부 강연", "병가", "졸업식", "기타")
 
 
+def help_click_url(req: Dict[str, Any]) -> str:
+    """Help 알림 클릭 링크 (v2.1.0) — 요청 문서 ID 가 있으면 ?helpId= 로 넘겨
+    앱에서 수락/거부 응답 모달을 바로 엽니다. 문서 ID 가 없으면 ./?tab=my."""
+    doc_id = help_doc_id(req)
+    if doc_id:
+        return "%s&helpId=%s" % (HELP_URL, urllib.parse.quote(doc_id, safe=""))
+    return HELP_URL
+
+
 def build_help_message(req: Dict[str, Any]) -> Dict[str, Any]:
     """Help 요청 알림 제목/본문/링크 — 집회 부분 사유 vs 참석 불가 사유 문구 분리"""
     requester = help_requester(req)
@@ -627,7 +637,7 @@ def build_help_message(req: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "title": "[Help] %s %s" % (date_label, duty_label),
         "body": body,
-        "url": HELP_URL,
+        "url": help_click_url(req),
         "tag": "help-%s" % (doc_id or "request"),
         "date": str(req.get("date") or ""),
         "name": requester,
@@ -1699,7 +1709,11 @@ def run_self_test() -> int:
     check("Help 제목", hm["title"], "[Help] 1/7 (목) 오디오")
     check("Help 본문", hm["body"], "박지민 · 사회할 동안 대신해줄 형제가 필요합니다.")
     check("Help data.type", build_data_payload({"key": "help__req1", "message": hm}).get("type"), "help_request")
-    check("Help 클릭 링크", absolute_link("https://cda.web.app/", hm["url"]), "https://cda.web.app/?tab=my")
+    check("Help 클릭 링크", absolute_link("https://cda.web.app/", hm["url"]), "https://cda.web.app/?tab=my&helpId=req1")
+    hm_no_id = build_help_message({k: v for k, v in help_req.items() if k != "id"})
+    check("Help 클릭 링크 (문서 ID 없음)", absolute_link("https://cda.web.app/", hm_no_id["url"]), "https://cda.web.app/?tab=my")
+    hm_special_id = build_help_message({**help_req, "id": "req 1/x"})
+    check("Help 클릭 링크 (ID 인코딩)", hm_special_id["url"], "./?tab=my&helpId=req%201%2Fx")
     check("Help 기타 직접입력 본문", build_help_message({**help_req, "reason": "기타", "customReason": "시험"})["body"], "박지민 · 기타 (시험) / 당일 교대가 필요합니다.")
     check("Help 기타 빈 입력 본문", build_help_message({**help_req, "reason": "기타", "customReason": "  "})["body"], "박지민 · 기타 / 당일 교대가 필요합니다.")
     hm_weekend = build_help_message({**help_req, "id": "req2", "date": "2027-01-10", "dutyKey": "mic1", "dutyLabel": "이동 마이크 1", "reason": "공강"})
@@ -1758,6 +1772,8 @@ def run_self_test() -> int:
     check("Help 발송 제목", hmsg.sent[0].kw["notification"].kw["title"], "[Help] 1/7 (목) 오디오")
     check("Help 발송 본문", hmsg.sent[0].kw["notification"].kw["body"], "박지민 · 사회할 동안 대신해줄 형제가 필요합니다.")
     check("Help 발송 data.type", (hmsg.sent[0].kw.get("data") or {}).get("type"), "help_request")
+    check("Help 발송 data.url", (hmsg.sent[0].kw.get("data") or {}).get("url"), "./?tab=my&helpId=req1")
+    check("Help 발송 클릭 링크", hmsg.sent[0].kw["webpush"].kw["fcm_options"].kw["link"], "https://cda.web.app/?tab=my&helpId=req1")
     hlog = hdb.collections["sentLogs"].get("help__req1", {})
     check("Help sentLogs 기록", (hlog.get("ok"), hlog.get("kind"), hlog.get("requesterName")), (True, "help", "박지민"))
     check("Help 요청 문서 notifiedAt 기록", isinstance(hdb.collections["helpRequests"]["req1"].get("notifiedAt"), int), True)

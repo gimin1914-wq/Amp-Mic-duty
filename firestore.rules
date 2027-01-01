@@ -32,7 +32,8 @@ service cloud.firestore {
     }
 
     // v2.0.0: Help 요청 문서 형식 검사 (임명자 · 날짜 · 역할 · 사유 · 상태)
-    function validHelpRequest(data) {
+    // v2.1.0: 상태에 'accepted'(수락됨) 추가 — acceptedBy · acceptedAt 필수
+    function validHelpRequestFields(data) {
       return data.keys().hasAll(['date', 'assignmentId', 'dutyKey', 'dutyLabel', 'requesterName', 'source', 'reason', 'status', 'createdAt'])
         && data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && data.assignmentId is string && data.assignmentId.size() >= 8 && data.assignmentId.size() <= 40
@@ -41,11 +42,23 @@ service cloud.firestore {
         && data.requesterName is string && data.requesterName.size() >= 2 && data.requesterName.size() <= 20
         && data.source in ['hero', 'upcoming']
         && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 30
-        && data.status in ['open', 'done', 'cancelled']
         && data.createdAt is number
         && (!data.keys().hasAny(['customReason']) || (data.customReason is string && data.customReason.size() <= 60))
         && (!data.keys().hasAny(['dayKind']) || data.dayKind in ['weekday', 'weekend'])
         && (!data.keys().hasAny(['notifiedAt']) || data.notifiedAt == null || data.notifiedAt is number);
+    }
+
+    function validHelpRequest(data) {
+      return validHelpRequestFields(data)
+        && data.status in ['open', 'done', 'cancelled'];
+    }
+
+    // v2.1.0: 수락된 Help 요청 — status 'accepted', acceptedBy(수락한 형제 이름), acceptedAt(ms)
+    function validAcceptedHelpRequest(data) {
+      return validHelpRequestFields(data)
+        && data.status == 'accepted'
+        && data.acceptedBy is string && data.acceptedBy.size() >= 2 && data.acceptedBy.size() <= 20
+        && data.acceptedAt is int;
     }
 
     // 사용자(형제 계정) — 문서 ID = 이름
@@ -93,10 +106,15 @@ service cloud.firestore {
 
     // v2.0.0: Help 요청 — 임명자가 사유와 함께 만들고, 앱은 읽기만 하며,
     //   발송기(Admin SDK)가 notifiedAt 을 채웁니다.
+    // v2.1.0: 수락 — status 가 open 인 요청을 accepted 로 바꿀 때
+    //   status · acceptedBy · acceptedAt 세 필드만 원자적으로 바꿀 수 있습니다.
     match /helpRequests/{helpId} {
       allow read: if true;
       allow create: if validHelpRequest(request.resource.data);
-      allow update: if validHelpRequest(request.resource.data);
+      allow update: if (resource.data.status != 'accepted' && validHelpRequest(request.resource.data))
+        || (resource.data.status == 'open'
+          && validAcceptedHelpRequest(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedBy', 'acceptedAt']));
       allow delete: if true;
     }
 
