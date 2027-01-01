@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.7.5';
+  var APP_VERSION = '1.7.6';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -686,6 +686,14 @@
     }
     state.tableFilter = '';
     if (!opts.silent) state.tab = 'my';
+    if (!opts.silent && !opts.fromCache && state.tab !== 'notify' && !pushEnabledForUser()) {
+      try {
+        if (localStorage.getItem('cda_notif_coach_seen') !== '1') {
+          state.showNotifCoach = true;
+          localStorage.setItem('cda_notif_coach_seen', '1');
+        }
+      } catch (e) {}
+    }
     applyUrlParams();
     var jobs = [];
     if (state.user.role === 'admin') jobs.push(loadAdminData());
@@ -1041,7 +1049,11 @@
     var activeIdx = 0;
     for (var ti = 0; ti < tabs.length; ti++) { if (tabs[ti].id === state.tab) { activeIdx = ti; break; } }
     var startIdx = (typeof state._tabSlideFrom === 'number') ? state._tabSlideFrom : activeIdx;
-    return '<nav class="tabbar" aria-label="주요 화면"><div class="tabbar-inner">' +
+    return (state.showNotifCoach ?
+      '<div class="notif-coach" role="status" aria-live="polite">' +
+        '<button type="button" class="notif-coach-bubble" data-action="go-notify-coach">여기서 알림을 허용해 주세요</button>' +
+      '</div>' : '') +
+      '<nav class="tabbar" aria-label="주요 화면"><div class="tabbar-inner">' +
       '<span class="tab-indicator" id="tab-indicator" aria-hidden="true" style="width:' + (100 / tabs.length) + '%;transform:translateX(' + (startIdx * 100) + '%);' + (startIdx !== activeIdx ? 'transition:none;' : '') + '"></span>' +
       tabs.map(function (t) {
         var active = state.tab === t.id;
@@ -1066,7 +1078,7 @@
         '<div class="pending-box">' +
           '<div class="pending-icon" aria-hidden="true">📨</div>' +
           '<h3>등록 요청을 보냈습니다</h3>' +
-          '<p><b>' + esc(state.pendingName) + '</b> 으로 등록 요청이 저장되었습니다.<br>관리자가 승인하면 그때부터 로그인할 수 있습니다.</p>' +
+          '<p>관리자가 승인하면 로그인할 수 있습니다.</p>' +
           '<button type="button" class="btn btn-primary btn-block" data-action="auth-view" data-view="login">로그인 화면으로</button>' +
         '</div>';
     } else if (state.authView === 'register') {
@@ -1101,7 +1113,10 @@
         '<div class="auth-head">' +
           '<img class="auth-logo" src="icons/icon-192.png" alt="">' +
           '<h1 class="auth-title">앰프/마이크 임명</h1>' +
-          '<p class="auth-sub">오디오·비디오 · 이동 마이크 임명을 미리 알려 드려요</p>' +
+          '<p class="auth-sub"><span>오디오·비디오 · 이동 마이크 임명을 미리 알려 드려요</span>' +
+            '<span class="auth-bell' + (state._bellRung ? '' : ' is-ring') + '" aria-hidden="true">' +
+              '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm6.36-5.29-1.36-1.36V11a5 5 0 0 0-3.75-4.84V5.5a1.25 1.25 0 0 0-2.5 0v.66A5 5 0 0 0 7 11v4.35l-1.36 1.36A1 1 0 0 0 6.34 18.4h11.32a1 1 0 0 0 .7-1.69z"/></svg>' +
+            '</span></p>' +
         '</div>' +
         (state.authView === 'pending-sent' ? '' :
           '<div class="auth-tabs" role="tablist">' +
@@ -1882,6 +1897,7 @@
     if (!state.user) {
       root.setAttribute('data-mode', MODE);
       root.innerHTML = authHtml();
+      state._bellRung = true;
       if (typeof state._authSlideFrom === 'number') {
         var authTo = state.authView === 'register' ? 1 : 0;
         var authFrom = state._authSlideFrom;
@@ -3115,6 +3131,7 @@
     var resolved = resolveTab(tab);
     if (!resolved) return;
     try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+    if (state.showNotifCoach) state.showNotifCoach = false;
     state._tabSlideFrom = tabIndexFor(state.tab);
     state.tab = resolved;
     if (tab === 'account' && resolved === 'admin') state.accountAnchor = true;
@@ -3131,6 +3148,7 @@
       return;
     }
     var action = el.getAttribute('data-action');
+    if (action === 'go-notify-coach') { setTab('notify'); return; }
     if (action === 'tab') { setTab(el.getAttribute('data-tab')); return; }
     if (action === 'auth-view') {
       var nextView = el.getAttribute('data-view') || 'login';
