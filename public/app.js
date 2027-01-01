@@ -714,7 +714,7 @@
 
   function modeBadgeHtml() {
     if (MODE === 'local') return '<span class="mode-badge" title="로컬 테스트 모드: 이 브라우저에만 저장됩니다">로컬 테스트 모드</span>';
-    return '<span class="mode-badge live" title="Firebase에 연결되어 있습니다">Firebase 연결</span>';
+    return '';
   }
 
   function topbarHtml() {
@@ -722,8 +722,7 @@
       '<header class="topbar"><div class="topbar-inner">' +
         '<div class="brand"><img class="brand-logo" src="icons/icon-192.png" alt="">' +
           '<div class="brand-text"><div class="brand-title">앰프/마이크 임명</div>' +
-      return '';
-          '<div class="brand-sub">2027 · 오디오·비디오 · 이동 마이크</div></div></div>' +
+               '<div class="brand-sub">2027 · 오디오·비디오 · 이동 마이크</div></div></div>' +
             '<span class="user-pill" title="로그인한 이름">' + esc(state.user.name) + '</span>' +
         '</div>' +
       '</div></header>';
