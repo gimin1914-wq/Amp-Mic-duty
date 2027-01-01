@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.7.2';
+  var APP_VERSION = '1.7.3';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -3252,9 +3252,36 @@
   }
 
   // v1.5.0: 입력 중에도 엑셀 붙여넣기 내용을 상태에 보관 (다시 그릴 때 유지)
+  // v1.7.3: 로그인 아이디에 완성형 한글 3글자 입력이 끝나면 비밀번호 칸으로 자동 이동
+  function maybeAdvanceLoginPw(input, ev) {
+    if (!input || input.id !== 'login-name') return;
+    var val = (input.value || '').trim();
+    if (val.length < 3) { delete input.dataset.autoJumped; return; }
+    if (input.dataset.autoJumped === '1') return;
+    if (ev && ev.inputType && ev.inputType.indexOf('delete') === 0) return;
+    if (!/^[가-힣]{3}$/.test(val)) return;
+    var pw = document.getElementById('login-pw');
+    if (!pw || pw.value) return;
+    input.dataset.autoJumped = '1';
+    try { pw.focus(); } catch (e) {}
+  }
+
   function handleInput(ev) {
     var t = ev.target;
-    if (t && t.id === 'excel-text') excelState().text = t.value;
+    if (t && t.id === 'excel-text') { excelState().text = t.value; return; }
+    if (t && t.id === 'login-name' && !ev.isComposing) {
+      var val = (t.value || '').trim();
+      if (val.length < 3) { delete t.dataset.autoJumped; return; }
+      if (/^[가-힣]{3}$/.test(val)) {
+        // iOS 한글 조합 중 마지막 받침 입력을 기다렸다가 이동
+        var snap = val;
+        setTimeout(function () {
+          if (document.activeElement === t && (t.value || '').trim() === snap) {
+            maybeAdvanceLoginPw(t, ev);
+          }
+        }, 180);
+      }
+    }
   }
 
   /* =========================================================================
@@ -3427,6 +3454,9 @@
     document.addEventListener('submit', handleSubmit);
     document.addEventListener('change', handleChange);
     document.addEventListener('input', handleInput);
+    document.addEventListener('compositionend', function (ev) {
+      if (ev.target && ev.target.id === 'login-name') maybeAdvanceLoginPw(ev.target, ev);
+    });
     if ('serviceWorker' in navigator) {
       try { navigator.serviceWorker.addEventListener('message', handleSwMessage); } catch (e) {}
       try { navigator.serviceWorker.addEventListener('controllerchange', warmSdkCache); } catch (e) {}
