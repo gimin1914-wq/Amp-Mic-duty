@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.7.9';
+  var APP_VERSION = '1.8.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1551,7 +1551,7 @@
         '<div class="status-tile"><div class="st-label">다음 알림</div><div class="st-value ' + nextAlertCls + '">' + esc(nextAlertText) + '</div></div>' +
       '</div>' +
       '<div class="btn-row" style="margin-top:12px">' +
-        '<button type="button" class="btn btn-primary" data-action="enable-push" id="btn-enable-push">' + (enabled ? '알림 다시 연결' : '알림 켜기') + '</button>' +
+        '<button type="button" class="btn btn-primary' + ((!enabled && state.highlightEnablePush) ? ' is-orange-orbit' : '') + '" data-action="enable-push" id="btn-enable-push">' + (enabled ? '알림 다시 연결' : '알림 켜기') + '</button>' +
         '<button type="button" class="btn btn-secondary" data-action="send-test" id="btn-send-test">테스트 알림 보내기</button>' +
       '</div>' +
       (sup.perm === 'denied' ? '<div class="warn-box" style="margin-top:10px"><b>알림이 차단되어 있습니다.</b> 브라우저(또는 아이폰 설정 → 알림 → 앰프/마이크 임명)에서 이 사이트의 알림을 허용으로 바꾼 뒤 다시 시도해 주세요.</div>' : '') +
@@ -1959,6 +1959,7 @@
         try { acctEl.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
       }
     }
+    if (state.highlightEnablePush) state.highlightEnablePush = false;
   }
 
   function safeScrollTo(y) { try { if (typeof window.scrollTo === 'function') window.scrollTo(0, y); } catch (e) {} }
@@ -3127,7 +3128,10 @@
     var resolved = resolveTab(tab);
     if (!resolved) return;
     try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
-    if (state.showNotifCoach) state.showNotifCoach = false;
+    if (state.showNotifCoach) {
+      if (resolved === 'notify' && !pushEnabledForUser()) state.highlightEnablePush = true;
+      state.showNotifCoach = false;
+    }
     state._tabSlideFrom = tabIndexFor(state.tab);
     state.tab = resolved;
     if (tab === 'account' && resolved === 'admin') state.accountAnchor = true;
