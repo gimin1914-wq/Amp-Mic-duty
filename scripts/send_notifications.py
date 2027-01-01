@@ -609,16 +609,24 @@ def select_help_recipients(
     return out
 
 
+HELP_UNAVAILABLE_REASONS = ("대면 집회 참석 불가", "외부 강연", "병가", "졸업식", "기타")
+
+
 def build_help_message(req: Dict[str, Any]) -> Dict[str, Any]:
-    """Help 요청 알림 제목/본문/링크 — 제목: [Help 요청] M/D (요일) 역할 · 본문: 요청자 · 사유"""
+    """Help 요청 알림 제목/본문/링크 — 집회 부분 사유 vs 참석 불가 사유 문구 분리"""
     requester = help_requester(req)
     date_label = help_date_label(req.get("date"))
     duty_label = help_duty_label(req)
+    raw_reason = str((req or {}).get("reason") or "").strip()
     reason_text = help_reason_text(req)
     doc_id = help_doc_id(req)
+    if raw_reason in HELP_UNAVAILABLE_REASONS:
+        body = "%s · %s / 당일 교대가 필요합니다." % (requester, reason_text)
+    else:
+        body = "%s · %s할 동안 대신해줄 형제가 필요합니다." % (requester, reason_text)
     return {
         "title": "[Help 요청] %s %s" % (date_label, duty_label),
-        "body": "%s · %s할 동안 대신해줄 형제가 필요합니다." % (requester, reason_text),
+        "body": body,
         "url": HELP_URL,
         "tag": "help-%s" % (doc_id or "request"),
         "date": str(req.get("date") or ""),
@@ -1692,8 +1700,8 @@ def run_self_test() -> int:
     check("Help 본문", hm["body"], "박지민 · 사회할 동안 대신해줄 형제가 필요합니다.")
     check("Help data.type", build_data_payload({"key": "help__req1", "message": hm}).get("type"), "help_request")
     check("Help 클릭 링크", absolute_link("https://cda.web.app/", hm["url"]), "https://cda.web.app/?tab=my")
-    check("Help 기타 직접입력 본문", build_help_message({**help_req, "reason": "기타", "customReason": "시험"})["body"], "박지민 · 기타 (시험)할 동안 대신해줄 형제가 필요합니다.")
-    check("Help 기타 빈 입력 본문", build_help_message({**help_req, "reason": "기타", "customReason": "  "})["body"], "박지민 · 기타할 동안 대신해줄 형제가 필요합니다.")
+    check("Help 기타 직접입력 본문", build_help_message({**help_req, "reason": "기타", "customReason": "시험"})["body"], "박지민 · 기타 (시험) / 당일 교대가 필요합니다.")
+    check("Help 기타 빈 입력 본문", build_help_message({**help_req, "reason": "기타", "customReason": "  "})["body"], "박지민 · 기타 / 당일 교대가 필요합니다.")
     hm_weekend = build_help_message({**help_req, "id": "req2", "date": "2027-01-10", "dutyKey": "mic1", "dutyLabel": "이동 마이크 1", "reason": "공강"})
     check("Help 주말 제목(일요일)", hm_weekend["title"], "[Help 요청] 1/10 (일) 이동 마이크 1")
     check("Help 주말 본문", hm_weekend["body"], "박지민 · 공강할 동안 대신해줄 형제가 필요합니다.")
