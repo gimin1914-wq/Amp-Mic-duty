@@ -642,11 +642,8 @@ def push_to_tokens(messaging, tokens: List[str], item: Dict[str, Any], base_url:
                 data=data_payload,
                 webpush=messaging.WebpushConfig(**webpush_kwargs),
             )
-            # firebase-admin 7.8+ 에서는 token 인자가 fid 로 바뀌어(토큰은 deprecated) fid 를 먼저 시도합니다.
-            try:
-                message = messaging.Message(fid=token, **base_kwargs)
-            except TypeError:
-                message = messaging.Message(token=token, **base_kwargs)
+            # 웹 messaging.getToken() 값은 Firebase Installation ID(fid)가 아닌 FCM registration token 이므로 token 으로 보낸다.
+            message = messaging.Message(token=token, **base_kwargs)
             response = messaging.send(message)
             ok_count += 1
             message_ids.append(str(response))
@@ -1222,8 +1219,8 @@ def run_self_test() -> int:
     with contextlib.redirect_stdout(io.StringIO()):
         c1 = process_pending(fake_db, fake_msg, [pending_member], all_users, "https://cda.web.app/", now_t)
     check("1명 pending → 관리자 기기 1대에만 1건 발송", len(fake_msg.sent), 1)
-    check("발송 토큰은 관리자 기기", fake_msg.sent[0].kw.get("fid"), "admin-token-1")
-    check("일반 회원 토큰으로는 발송 안 함", [m.kw.get("fid") for m in fake_msg.sent if m.kw.get("fid") == "member-token-1"], [])
+    check("발송 토큰은 관리자 기기", fake_msg.sent[0].kw.get("token"), "admin-token-1")
+    check("일반 회원 토큰으로는 발송 안 함", [m.kw.get("token") for m in fake_msg.sent if m.kw.get("token") == "member-token-1"], [])
     check("발송 data.type = pending_user", (fake_msg.sent[0].kw.get("data") or {}).get("type"), "pending_user")
     check("발송 제목", fake_msg.sent[0].kw["notification"].kw["title"], "새 등록 승인 요청")
     check("클릭 링크", fake_msg.sent[0].kw["webpush"].kw["fcm_options"].kw["link"], "https://cda.web.app/?tab=admin")
