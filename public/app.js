@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.8.9';
+  var APP_VERSION = '1.9.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1233,19 +1233,20 @@
       var next = upcoming[0];
       var nextDuties = dutiesOf(next, name);
       var hasAV = nextDuties.indexOf('audio') !== -1 || nextDuties.indexOf('video') !== -1;
+      var isNextToday = next.date === kstDateOfMs(nowMs);
       // v1.5.1: 히어로 카드는 역할과 관계없이 항상 토스 블루로 고정
       html += '<section class="hero-card" data-date="' + esc(next.date) + '">' +
-        '<span class="hero-countdown">' + esc(countdownLabel(next, nowMs)) + '</span>' +
+        (isNextToday ? '' : '<span class="hero-countdown">' + esc(countdownLabel(next, nowMs)) + '</span>') +
         '<div class="hero-label">다음 임명</div>' +
-        '<div class="hero-date">' + esc(dateLabel(next.date)) + '</div>' +
+        '<div class="hero-date">' + esc(isNextToday ? '오늘' : dateLabel(next.date)) + '</div>' +
         '<div class="hero-dayline">' + esc(DOW_KO[next.dayType] || '') + ' · ' + esc(time12(next.startTime)) + ' 집회 시작' + (next.isSpecialDay ? ' · 특별 일정' : '') + '</div>' +
         '<div class="hero-duties">' + nextDuties.map(function (k) {
           var meta = DUTY_META[k];
-          return '<span class="hero-duty">' + esc(meta.group === 'av' ? meta.fullLabel : meta.label) + '</span>';
+          return '<span class="hero-duty">' + esc(meta.label) + '</span>';
         }).join('') + '</div>' +
         (hasAV
           ? '<div class="hero-arrival"><div class="arrival-clock" aria-label="도착 시각 ' + esc(next.arrivalTime) + '">' + esc(next.arrivalTime) + '</div>' +
-            '<div class="arrival-text"><div class="arrival-sub">오디오/비디오는 집회 시작 30분 전까지 도착해주세요.</div></div></div>'
+            '<div class="arrival-text"><div class="arrival-sub">집회 시작 30분 전까지 도착해주세요.</div></div></div>'
           : '') +
         (next.isSpecialDay && next.note ? '<div class="hero-note">' + esc(next.note) + '</div>' : '') +
       '</section>';
