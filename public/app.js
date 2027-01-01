@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.0.2';
+  var APP_VERSION = '2.0.3';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -441,6 +441,11 @@
     this._persist();
     return Promise.resolve(clone(rec));
   };
+  LocalStore.prototype.deleteHelpRequest = function (id) {
+    this.db.helpRequests = (this.db.helpRequests || []).filter(function (x) { return x && x.id !== id; });
+    this._persist();
+    return Promise.resolve(true);
+  };
   LocalStore.prototype.listAssignments = function () {
     var db = this.db;
     return Promise.resolve(Object.keys(db.assignments).sort().map(function (k) { return clone(db.assignments[k]); }));
@@ -546,6 +551,9 @@
       data.id = ref.id;
       return clone(data);
     });
+  };
+  FirebaseStore.prototype.deleteHelpRequest = function (id) {
+    return this.db.collection('helpRequests').doc(id).delete().then(function () { return true; });
   };
   FirebaseStore.prototype.listAssignments = function () {
     return this.db.collection('assignments').get().then(function (q) {
@@ -1392,7 +1400,7 @@
           if (!helpRequestEnabled()) return dutyBox;
           var hSent = hasOpenHelpRequest(next.id, k);
           return '<div class="hero-duty-row">' + dutyBox +
-            '<button type="button" class="hero-help-btn' + (hSent ? ' is-sent' : '') + '" data-action="help-open" data-source="hero" data-id="' + esc(next.id) + '" data-duty="' + esc(k) + '"' + (hSent ? ' disabled' : '') + '>' + (hSent ? '요청됨' : 'Help 요청') + '</button></div>';
+            '<button type="button" class="hero-help-btn' + (hSent ? ' is-sent' : '') + '" data-action="help-open" data-source="hero" data-id="' + esc(next.id) + '" data-duty="' + esc(k) + '">' + (hSent ? '요청됨' : 'Help 요청') + '</button></div>';
         }).join('') + '</div>' +
         (hasAV
           ? '<div class="hero-arrival"><div class="arrival-clock" aria-label="도착 시각 ' + esc(next.arrivalTime) + '">' + esc(next.arrivalTime) + '</div>' +
@@ -1442,7 +1450,7 @@
       var cardKey = duties[0];
       var cardSent = hasOpenHelpRequest(a.id, cardKey);
       dutiesHtml = '<div class="assign-foot">' + dutiesHtml +
-        '<button type="button" class="assign-help-btn' + (cardSent ? ' is-sent' : '') + '" data-action="help-open" data-source="upcoming" data-id="' + esc(a.id) + '" data-duty="' + esc(cardKey) + '"' + (cardSent ? ' disabled' : '') + '>' + (cardSent ? '요청됨' : 'Help 요청') + '</button></div>';
+        '<button type="button" class="assign-help-btn' + (cardSent ? ' is-sent' : '') + '" data-action="help-open" data-source="upcoming" data-id="' + esc(a.id) + '" data-duty="' + esc(cardKey) + '">' + (cardSent ? '요청됨' : 'Help 요청') + '</button></div>';
     }
     return '<div class="' + cls + '" data-date="' + esc(a.date) + '">' +
       '<div class="' + boxCls + '"><div class="db-month">' + (d.getUTCMonth() + 1) + '월</div><div class="db-day">' + d.getUTCDate() + '</div><div class="db-dow">' + DOW_SHORT[dow] + '</div></div>' +
@@ -1758,7 +1766,7 @@
         '<div class="field"><label for="' + prefix + '-new2">새 비밀번호 확인</label><input class="input" id="' + prefix + '-new2" name="next2" type="password" autocomplete="new-password" required></div>' +
       '</div>' +
       '<div id="' + prefix + '-msg" class="hidden"></div>' +
-      '<button type="submit" class="btn ' + btnClass + ' btn-block" id="' + prefix + '-submit">' + esc(btnLabel) + '</button>' +
+      '<button type="submit" class="btn btn-secondary btn-block" id="' + prefix + '-submit" disabled>' + esc(btnLabel) + '</button>' +
     '</form>';
   }
 
@@ -2277,7 +2285,10 @@
         '<div class="help-already"><b>이미 Help 요청을 보냈습니다.</b>' +
           '<div class="help-already-sub">' + esc(dateLabel(h.date)) + ' · ' + esc(h.dutyLabel) + ' · ' + esc(helpReasonText(h.existing)) + '</div>' +
           '<div class="help-already-sub">같은 날 임명이 없는 형제들에게 알림이 갑니다.</div></div>' +
-        '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-action="help-close">닫기</button></div>';
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn btn-secondary" data-action="help-close">닫기</button>' +
+          '<button type="button" class="btn btn-danger" data-action="help-cancel"' + (h.submitting ? ' disabled' : '') + '>' + (h.submitting ? '취소 중…' : '요청 취소') + '</button>' +
+        '</div>';
     }
     var opts = h.reasons.map(function (r) {
       var on = h.reason === r;
@@ -3534,6 +3545,24 @@
       return;
     }
     if (action === 'help-close') { closeHelpModal(); return; }
+    if (action === 'help-cancel') {
+      if (!helpModal || !helpModal.existing || helpModal.submitting) return;
+      var cancelId = helpModal.existing.id;
+      helpModal.submitting = true;
+      renderHelpModal();
+      var cancelSnap = helpModal;
+      store.deleteHelpRequest(cancelId).then(function () {
+        state.helpRequests = (state.helpRequests || []).filter(function (x) { return x && x.id !== cancelId; });
+        if (helpModal === cancelSnap) { helpModal = null; closeModalSilent(); }
+        toast('Help 요청을 취소했습니다.', 'ok');
+        render();
+      }).catch(function (e) {
+        console.warn('Help 요청 취소 실패', e);
+        if (helpModal === cancelSnap) { helpModal.submitting = false; renderHelpModal(); }
+        toast('요청 취소에 실패했습니다.', 'err');
+      });
+      return;
+    }
     if (action === 'help-reason') {
       if (!helpModal) return;
       var customEl = document.getElementById('help-custom-reason');
@@ -3680,11 +3709,29 @@
     try { pw.focus(); } catch (e) {}
   }
 
+  function updatePasswordSubmitState(form) {
+    if (!form) return;
+    var cur = (form.elements.current && form.elements.current.value) || '';
+    var nw = (form.elements.next && form.elements.next.value) || '';
+    var nw2 = (form.elements.next2 && form.elements.next2.value) || '';
+    var btn = form.querySelector('button[type="submit"]');
+    if (!btn) return;
+    var ready = cur.length > 0 && nw.length >= 4 && nw === nw2;
+    btn.disabled = !ready;
+    btn.classList.toggle('btn-primary', ready);
+    btn.classList.toggle('btn-secondary', !ready);
+  }
+
   function handleInput(ev) {
     var t = ev.target;
     if (!t) return;
     if (t.id === 'excel-text') { excelState().text = t.value; return; }
     if (t.id === 'help-custom-reason') { if (helpModal) helpModal.customReason = t.value; return; }
+    if (t.id === 'cp-current' || t.id === 'cp-new' || t.id === 'cp-new2' ||
+        t.id === 'ap-current' || t.id === 'ap-new' || t.id === 'ap-new2') {
+      updatePasswordSubmitState(t.form);
+      return;
+    }
     if (t.id === 'login-name' || t.id === 'reg-name') {
       if (nameJumpTimer) { clearTimeout(nameJumpTimer); nameJumpTimer = null; }
       if (!ev.isComposing) scheduleNameAdvance(t, ev);
