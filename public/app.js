@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.7.3';
+  var APP_VERSION = '1.7.4';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1105,12 +1105,13 @@
         '</div>' +
         (state.authView === 'pending-sent' ? '' :
           '<div class="auth-tabs" role="tablist">' +
+            '<span class="auth-tab-indicator" id="auth-tab-indicator" aria-hidden="true" style="transform:translateX(' + (((typeof state._authSlideFrom === 'number') ? state._authSlideFrom : (state.authView === 'register' ? 1 : 0)) * 100) + '%);' + ((typeof state._authSlideFrom === 'number' && state._authSlideFrom !== (state.authView === 'register' ? 1 : 0)) ? 'transition:none;' : '') + '"></span>' +
             '<button type="button" class="auth-tab' + (state.authView === 'login' ? ' active' : '') + '" data-action="auth-view" data-view="login" role="tab">로그인</button>' +
             '<button type="button" class="auth-tab' + (state.authView === 'register' ? ' active' : '') + '" data-action="auth-view" data-view="register" role="tab">신규 등록 요청</button>' +
           '</div>') +
         body +
         '<div class="auth-foot">' + modeBadgeHtml() + '</div>' +
-      '</div></div>';
+      '</div><div class="auth-version">v' + esc(APP_VERSION) + '</div></div>';
   }
 
   function showAuthError(msg) {
@@ -1881,6 +1882,22 @@
     if (!state.user) {
       root.setAttribute('data-mode', MODE);
       root.innerHTML = authHtml();
+      if (typeof state._authSlideFrom === 'number') {
+        var authTo = state.authView === 'register' ? 1 : 0;
+        var authFrom = state._authSlideFrom;
+        state._authSlideFrom = null;
+        var authInd = document.getElementById('auth-tab-indicator');
+        if (authInd && authFrom !== authTo) {
+          void authInd.offsetWidth;
+          var runAuthSlide = function () {
+            authInd.style.transition = '';
+            authInd.classList.add('is-sliding');
+            authInd.style.transform = 'translateX(' + (authTo * 100) + '%)';
+          };
+          if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(runAuthSlide);
+          else runAuthSlide();
+        }
+      }
       if (opts.keepScroll) safeScrollTo(scrollY);
       return;
     }
@@ -3116,7 +3133,13 @@
     var action = el.getAttribute('data-action');
     if (action === 'tab') { setTab(el.getAttribute('data-tab')); return; }
     if (action === 'auth-view') {
-      state.authView = el.getAttribute('data-view') || 'login';
+      var nextView = el.getAttribute('data-view') || 'login';
+      if (nextView === state.authView) return;
+      try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+      if ((state.authView === 'login' || state.authView === 'register') && (nextView === 'login' || nextView === 'register')) {
+        state._authSlideFrom = state.authView === 'register' ? 1 : 0;
+      }
+      state.authView = nextView;
       render();
       var first = document.querySelector('#login-name, #reg-name');
       if (first && first.focus) { try { first.focus(); } catch (e) {} }
