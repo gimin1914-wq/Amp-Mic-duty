@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.6.4';
+  var APP_VERSION = '1.6.6';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -3052,6 +3052,7 @@
     if (tab === 'admin' && state.user.role !== 'admin') return;
     var resolved = resolveTab(tab);
     if (!resolved) return;
+    try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
     state.tab = resolved;
     if (tab === 'account' && resolved === 'admin') state.accountAnchor = true;
     safeScrollTo(0);
