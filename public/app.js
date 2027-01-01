@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.8.0';
+  var APP_VERSION = '1.8.1';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -686,13 +686,9 @@
     }
     state.tableFilter = '';
     if (!opts.silent) state.tab = 'my';
+    // v1.8.1: 알림이 꺼져 있으면 로그인 직후 항상 1회 플로팅 안내 표시 (알림 탭 진입 시 사라지며 주황 강조)
     if (!opts.silent && !opts.fromCache && state.tab !== 'notify' && !pushEnabledForUser()) {
-      try {
-        if (localStorage.getItem('cda_notif_coach_seen') !== '1') {
-          state.showNotifCoach = true;
-          localStorage.setItem('cda_notif_coach_seen', '1');
-        }
-      } catch (e) {}
+      state.showNotifCoach = true;
     }
     applyUrlParams();
     var jobs = [];
@@ -1551,7 +1547,10 @@
         '<div class="status-tile"><div class="st-label">다음 알림</div><div class="st-value ' + nextAlertCls + '">' + esc(nextAlertText) + '</div></div>' +
       '</div>' +
       '<div class="btn-row" style="margin-top:12px">' +
-        '<button type="button" class="btn btn-primary' + ((!enabled && state.highlightEnablePush) ? ' is-orange-orbit' : '') + '" data-action="enable-push" id="btn-enable-push">' + (enabled ? '알림 다시 연결' : '알림 켜기') + '</button>' +
+        '<button type="button" class="btn btn-primary' + ((!enabled && state.highlightEnablePush) ? ' is-orange-orbit' : '') + '" data-action="enable-push" id="btn-enable-push">' + (enabled ? '알림 다시 연결' : '알림 켜기') +
+          ((!enabled && state.highlightEnablePush)
+            ? '<svg class="btn-orbit-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><rect class="btn-orbit-rect" x="1.5" y="1.5" width="97" height="97" rx="18" ry="18" pathLength="100"/></svg>'
+            : '') + '</button>' +
         '<button type="button" class="btn btn-secondary" data-action="send-test" id="btn-send-test">테스트 알림 보내기</button>' +
       '</div>' +
       (sup.perm === 'denied' ? '<div class="warn-box" style="margin-top:10px"><b>알림이 차단되어 있습니다.</b> 브라우저(또는 아이폰 설정 → 알림 → 앰프/마이크 임명)에서 이 사이트의 알림을 허용으로 바꾼 뒤 다시 시도해 주세요.</div>' : '') +

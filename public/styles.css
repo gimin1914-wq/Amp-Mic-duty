@@ -695,42 +695,35 @@ img { max-width: 100%; }
   50%      { transform: translate(-50%, -4px); }
 }
 
-/* v1.8.0: 알림 켜기 버튼 테두리 주황빛 반시계 1회 회전 강조 */
-@property --orbit-angle {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 360deg;
-}
+/* v1.8.1: 알림 켜기 버튼 테두리 주황빛 반시계 1회 회전 (iOS Safari 100% 호환 SVG stroke) */
 #btn-enable-push.is-orange-orbit {
   position: relative;
-  isolation: isolate;
+  overflow: visible;
 }
-#btn-enable-push.is-orange-orbit::before {
-  content: '';
+.btn-orbit-svg {
   position: absolute;
   inset: -3px;
-  border-radius: inherit;
-  padding: 3px;
-  background: conic-gradient(
-    from var(--orbit-angle),
-    transparent 0deg 250deg,
-    rgba(255, 138, 0, 0.35) 295deg,
-    #ff8a00 338deg,
-    #ffd04d 354deg,
-    transparent 360deg
-  );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
+  width: calc(100% + 6px);
+  height: calc(100% + 6px);
   pointer-events: none;
-  opacity: 0;
-  animation: orange-orbit-ccw 1.35s cubic-bezier(0.22, 1, 0.36, 1) 0.25s 1 forwards;
+  overflow: visible;
 }
-@keyframes orange-orbit-ccw {
-  0%   { --orbit-angle: 360deg; opacity: 0; }
+.btn-orbit-rect {
+  fill: none;
+  stroke: #ff9500;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 28 72;
+  stroke-dashoffset: 0;
+  opacity: 0;
+  filter: drop-shadow(0 0 4px rgba(255, 149, 0, 0.7));
+  animation: orange-orbit-svg-ccw 1.4s cubic-bezier(0.22, 1, 0.36, 1) 0.2s 1 forwards;
+}
+@keyframes orange-orbit-svg-ccw {
+  0%   { stroke-dashoffset: 0; opacity: 0; }
   12%  { opacity: 1; }
-  84%  { opacity: 1; }
-  100% { --orbit-angle: 0deg; opacity: 0; }
+  85%  { opacity: 1; }
+  100% { stroke-dashoffset: 100; opacity: 0; }
 }
 
 /* ---------- 내 임명 ---------- */
