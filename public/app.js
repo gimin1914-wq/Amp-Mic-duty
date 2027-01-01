@@ -1025,7 +1025,7 @@
         '<div class="pending-box">' +
           '<div class="pending-icon" aria-hidden="true">📨</div>' +
           '<h3>등록 요청을 보냈습니다</h3>' +
-          '<p><b>' + esc(state.pendingName) + '</b> 으로 등록 요청이 저장되었습니다.<br>관리자(박지민)가 승인하면 그때부터 로그인할 수 있습니다.<br>승인 전에는 로그인 화면에서 같은 이름으로 다시 시도해 주세요.</p>' +
+          '<p><b>' + esc(state.pendingName) + '</b> 으로 등록 요청이 저장되었습니다.<br>관리자가 승인하면 그때부터 로그인할 수 있습니다.<br>승인 전에는 로그인 화면에서 같은 이름으로 다시 시도해 주세요.</p>' +
           '<button type="button" class="btn btn-primary btn-block" data-action="auth-view" data-view="login">로그인 화면으로</button>' +
         '</div>';
     } else if (state.authView === 'register') {
@@ -1045,7 +1045,7 @@
       body = '' +
         '<form data-form="login" id="login-form" novalidate>' +
           '<div class="field"><label for="login-name">아이디 (이름)</label>' +
-            '<input class="input" id="login-name" name="name" autocomplete="username" placeholder="예: 박지민" maxlength="12" required></div>' +
+            '<input class="input" id="login-name" name="name" autocomplete="username" placeholder="본인 이름 입력" maxlength="12" required></div>' +
           '<div class="field"><label for="login-pw">비밀번호</label>' +
             '<input class="input" id="login-pw" name="password" type="password" autocomplete="current-password" placeholder="비밀번호" required></div>' +
           '<div id="auth-error" class="form-error hidden" role="alert"></div>' +
@@ -2876,7 +2876,7 @@
     html += '<div class="excel-field"><label class="excel-label" for="excel-text">엑셀에서 복사한 표 붙여넣기</label>' +
       '<p class="excel-guide"><b>표 그대로</b>: 요일 머리(목요일·일요일) 아래 <b>날짜 줄 ↔ 이름 줄</b>이 번갈아 나오는 4열 표 · <b>한 줄씩</b>: 날짜 <b>담당1</b> <b>담당2</b>(선택: 시각·메모)<br>' +
       (ex.kind === 'mic' ? '왼쪽 이름부터 MIC1 · MIC2 순서입니다.' : '왼쪽 이름부터 오디오 · 비디오 순서입니다.') + '</p>' +
-      '<textarea class="input excel-textarea" id="excel-text" rows="7" spellcheck="false" autocomplete="off" placeholder="' + esc(ex.kind === 'mic' ? '예) 3월 이동 마이크\n목요일\t\t일요일\n4\t\t7\n강현석\t유현근\t진현준\t최순규' : '예) 3/4\t박지민\t최현우  또는 엑셀 표를 그대로 붙여넣기') + '">' + esc(ex.text) + '</textarea></div>';
+      '<textarea class="input excel-textarea" id="excel-text" rows="7" spellcheck="false" autocomplete="off" placeholder="' + esc(ex.kind === 'mic' ? '예) 3월 이동 마이크\n목요일\t\t일요일\n4\t\t7\n홍길동\t김철수\t이영희\t박민수' : '예) 3/4\t홍길동\t김철수  또는 엑셀 표를 그대로 붙여넣기') + '">' + esc(ex.text) + '</textarea></div>';
     html += '<div class="excel-tools">' +
       '<button type="button" class="btn btn-sm btn-secondary" data-action="excel-clear" id="btn-excel-clear">지우기</button>' +
       '<button type="button" class="btn btn-sm btn-primary" data-action="excel-preview" id="btn-excel-preview">미리보기</button>' +
