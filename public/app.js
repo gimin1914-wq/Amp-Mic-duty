@@ -304,16 +304,14 @@
     var micKeys = duties.filter(function (k) { return k === 'mic1' || k === 'mic2'; });
     var parts = [];
     if (avKeys.length) {
-      parts.push('회중 앰프 ' + avKeys.map(function (k) { return DUTY_META[k].label; }).join('·') + ' 담당입니다. ' +
-        time12(assignment.arrivalTime) + '까지 도착해 주세요. (집회 시작 30분 전)');
+      parts.push('집회 ' + avKeys.map(function (k) { return DUTY_META[k].label; }).join('·') + ' 담당입니다.');
     }
     if (micKeys.length) {
-      parts.push(micKeys.map(function (k) { return DUTY_META[k].label; }).join('·') + ' 담당입니다. ' +
-        time12(assignment.startTime) + ' 집회 시작입니다.');
+      parts.push(micKeys.map(function (k) { return DUTY_META[k].label; }).join('·') + ' 담당입니다.');
     }
-    var body = name + ' — ' + parts.join(' ');
-    var dutyTitle = duties.map(function (k) { return DUTY_META[k].label; }).join('·');
     var rel = fmtRelativeDay(atMs, assignment.date);
+    var body = name + ' — ' + rel + ' ' + parts.join(' ');
+    var dutyTitle = duties.map(function (k) { return DUTY_META[k].label; }).join('·');
     var title = '[임명] ' + rel + ' ' + time12(assignment.startTime) + ' 집회 · ' + dutyTitle;
     return {
       title: title,
