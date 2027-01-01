@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.0.4';
+  var APP_VERSION = '2.0.5';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -129,12 +129,8 @@
     }
     return false;
   }
-  function helpReasonsFor(a, nowMs) {
-    if (isWeekendAssignment(a)) return HELP_WEEKEND_REASONS.slice();
-    var list = HELP_WEEKDAY_REASONS.slice();
-    var isToday = a && a.date === kstDateOfMs(nowMs == null ? Date.now() : nowMs);
-    if (!isToday) list.push('대면 집회 참석 불가');
-    return list;
+  function helpReasonsFor(a) {
+    return isWeekendAssignment(a) ? HELP_WEEKEND_REASONS.slice() : HELP_WEEKDAY_REASONS.slice();
   }
   function helpRequestEnabled() {
     return !(state && state.config && state.config.helpRequestEnabled === false);
@@ -2302,7 +2298,7 @@
     return head + meta +
       '<p class="help-modal-sub">' + (isHero
         ? esc(state.user.name) + ' 님이 이 임명을 대신해 줄 Help를 요청합니다. 사유를 고르면 <b>같은 날 임명이 없는 형제들</b>에게 알림이 갑니다.'
-        : esc(state.user.name) + ' 님이 이 임명을 수행하기 어렵습니다. 사유를 고르면 <b>같은 날 임명이 없는 형제들</b>에게 알림이 갑니다.') + '</p>' +
+        : '이 날 임명을 수행하기 어려우신가요? 사유를 고르면 <b>같은 날 임명이 없는 형제들</b>에게 알림이 갑니다.') + '</p>' +
       '<div class="help-reason-label">사유 선택</div>' +
       '<div class="help-reason-grid">' + opts + '</div>' + custom +
       '<div class="modal-actions">' +
