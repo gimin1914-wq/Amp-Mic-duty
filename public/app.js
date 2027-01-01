@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.6.0';
+  var APP_VERSION = '1.6.1';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -246,14 +246,13 @@
   /* =========================================================================
    * 3. 알림 규칙 (scripts/send_notifications.py 와 동일한 로직)
    * ========================================================================= */
-  var NOTIFY_ORDER = ['dayBeforeEvening', 'dayBeforeSame', 'hours3', 'hours2', 'hours1', 'arrival30'];
+  var NOTIFY_ORDER = ['dayBeforeEvening', 'dayBeforeSame', 'hours3', 'hours2', 'hours1'];
   var NOTIFY_TYPES = {
     dayBeforeEvening: { key: 'dayBeforeEvening', label: '하루 전 저녁 8시', short: '하루 전 저녁', desc: '집회 전날 저녁 8시에 알려 드려요.', avOnly: false },
     dayBeforeSame: { key: 'dayBeforeSame', label: '하루 전 같은 시각 (24시간 전)', short: '24시간 전', desc: '집회 시작 시각과 같은 시각, 하루 전에 알려 드려요.', avOnly: false },
     hours3: { key: 'hours3', label: '당일 3시간 전', short: '3시간 전', desc: '집회 시작 3시간 전에 알려 드려요.', avOnly: false },
     hours2: { key: 'hours2', label: '당일 2시간 전', short: '2시간 전', desc: '집회 시작 2시간 전에 알려 드려요.', avOnly: false },
-    hours1: { key: 'hours1', label: '당일 1시간 전', short: '1시간 전', desc: '집회 시작 1시간 전에 알려 드려요.', avOnly: false },
-    arrival30: { key: 'arrival30', label: '도착 30분 전', short: '도착 30분 전', desc: '오디오·비디오 담당자에게 도착 시각 30분 전에 알려 드려요.', avOnly: true }
+    hours1: { key: 'hours1', label: '당일 1시간 전', short: '1시간 전', desc: '집회 시작 1시간 전에 알려 드려요.', avOnly: false }
   };
 
   function normalizeSettings(s) {
@@ -282,7 +281,6 @@
     if (st.hours3) cands.push({ type: 'hours3', atMs: startMs - 3 * HOUR_MS });
     if (st.hours2) cands.push({ type: 'hours2', atMs: startMs - 2 * HOUR_MS });
     if (st.hours1) cands.push({ type: 'hours1', atMs: startMs - 1 * HOUR_MS });
-    if (st.arrival30 && hasAV) cands.push({ type: 'arrival30', atMs: arrivalMs - 30 * 60 * 1000 });
     var map = {};
     cands.forEach(function (c) { if (!map[c.atMs]) map[c.atMs] = []; map[c.atMs].push(c.type); });
     return Object.keys(map).map(Number).sort(function (x, y) { return x - y; }).map(function (atMs) {
@@ -1511,7 +1509,6 @@
           '<span class="no-text"><span class="no-title">' + esc(t.label) + (t.avOnly ? ' <span class="option-tag">오디오·비디오 전용</span>' : '') + '</span>' +
           '<span class="no-desc">' + esc(t.desc) + '</span></span></label>';
       }).join('') +
-      '<p class="note-line" style="margin:10px 0 0">· 오디오·비디오 담당은 집회 시작 1시간 전과 도착 30분 전이 같은 시각이면(예: 19:30 집회 → 18:30) 알림을 <b>한 번으로 합쳐서</b> 보내 드립니다.</p>' +
     '</div>';
 
     // --- 예정 알림 미리보기 ---
