@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.6.6';
+  var APP_VERSION = '1.6.8';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1038,12 +1038,22 @@
     ];
     if (isAdmin) tabs.push({ id: 'admin', label: '관리자', icon: ICONS.admin, badge: state.pendingCount });
     else tabs.push({ id: 'account', label: '계정', icon: ICONS.account });
-    return '<nav class="tabbar" aria-label="주요 화면"><div class="tabbar-inner">' + tabs.map(function (t) {
-      var active = state.tab === t.id;
-      return '<button type="button" class="tab-btn' + (active ? ' active' : '') + '" data-action="tab" data-tab="' + t.id + '"' +
-        (active ? ' aria-current="page"' : '') + '>' + t.icon + '<span>' + esc(t.label) + '</span>' +
-        (t.badge ? '<span class="tab-badge">' + t.badge + '</span>' : '') + '</button>';
-    }).join('') + '</div></nav>';
+    var activeIdx = 0;
+    for (var ti = 0; ti < tabs.length; ti++) { if (tabs[ti].id === state.tab) { activeIdx = ti; break; } }
+    var startIdx = (typeof state._tabSlideFrom === 'number') ? state._tabSlideFrom : activeIdx;
+    return '<nav class="tabbar" aria-label="주요 화면"><div class="tabbar-inner">' +
+      '<span class="tab-indicator" id="tab-indicator" aria-hidden="true" style="width:' + (100 / tabs.length) + '%;transform:translateX(' + (startIdx * 100) + '%);' + (startIdx !== activeIdx ? 'transition:none;' : '') + '"></span>' +
+      tabs.map(function (t) {
+        var active = state.tab === t.id;
+        return '<button type="button" class="tab-btn' + (active ? ' active' : '') + '" data-action="tab" data-tab="' + t.id + '"' +
+          (active ? ' aria-current="page"' : '') + '>' + t.icon + '<span>' + esc(t.label) + '</span>' +
+          (t.badge ? '<span class="tab-badge">' + t.badge + '</span>' : '') + '</button>';
+      }).join('') + '</div></nav>';
+  }
+  function tabIndexFor(id) {
+    var order = ['my', 'table', 'notify', (state.user && state.user.role === 'admin') ? 'admin' : 'account'];
+    var idx = order.indexOf(id);
+    return idx >= 0 ? idx : 0;
   }
 
   /* =========================================================================
@@ -1355,7 +1365,10 @@
     var html = '';
 
     // 임명표 종류(오디오/비디오 ↔ 이동 마이크) 서브 탭
+    var segTarget = kind === 'mic' ? 1 : 0;
+    var segStart = (typeof state._segSlideFrom === 'number') ? state._segSlideFrom : segTarget;
     html += '<div class="table-seg" role="tablist" aria-label="임명표 종류">' +
+      '<span class="table-seg-indicator" id="table-seg-indicator" aria-hidden="true" style="transform:translateX(' + (segStart * 100) + '%);' + (segStart !== segTarget ? 'transition:none;' : '') + '"></span>' +
       '<button type="button" class="table-seg-btn' + (kind === 'av' ? ' active' : '') + '" role="tab" aria-selected="' + (kind === 'av') + '" data-action="table-sub" data-sub="av">오디오/비디오</button>' +
       '<button type="button" class="table-seg-btn' + (kind === 'mic' ? ' active' : '') + '" role="tab" aria-selected="' + (kind === 'mic') + '" data-action="table-sub" data-sub="mic">이동 마이크</button>' +
       '</div>';
@@ -1877,6 +1890,38 @@
     root.innerHTML = topbarHtml() +
       '<main class="main" id="main">' + currentScreenHtml() + '</main>' +
       tabbarHtml();
+    if (typeof state._tabSlideFrom === 'number') {
+      var targetIdx = tabIndexFor(state.tab);
+      var fromIdx = state._tabSlideFrom;
+      state._tabSlideFrom = null;
+      var ind = document.getElementById('tab-indicator');
+      if (ind && fromIdx !== targetIdx) {
+        void ind.offsetWidth;
+        var runSlide = function () {
+          ind.style.transition = '';
+          ind.classList.add('is-sliding');
+          ind.style.transform = 'translateX(' + (targetIdx * 100) + '%)';
+        };
+        if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(runSlide);
+        else runSlide();
+      }
+    }
+    if (typeof state._segSlideFrom === 'number') {
+      var segTo = state.tableKind === 'mic' ? 1 : 0;
+      var segFrom = state._segSlideFrom;
+      state._segSlideFrom = null;
+      var segInd = document.getElementById('table-seg-indicator');
+      if (segInd && segFrom !== segTo) {
+        void segInd.offsetWidth;
+        var runSeg = function () {
+          segInd.style.transition = '';
+          segInd.classList.add('is-sliding');
+          segInd.style.transform = 'translateX(' + (segTo * 100) + '%)';
+        };
+        if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(runSeg);
+        else runSeg();
+      }
+    }
     if (opts.keepScroll) safeScrollTo(scrollY);
     if (state.accountAnchor) {
       state.accountAnchor = false;
@@ -3053,6 +3098,7 @@
     var resolved = resolveTab(tab);
     if (!resolved) return;
     try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+    state._tabSlideFrom = tabIndexFor(state.tab);
     state.tab = resolved;
     if (tab === 'account' && resolved === 'admin') state.accountAnchor = true;
     safeScrollTo(0);
@@ -3094,7 +3140,11 @@
       return;
     }
     if (action === 'table-sub') {
-      state.tableKind = el.getAttribute('data-sub') === 'mic' ? 'mic' : 'av';
+      var nextKind = el.getAttribute('data-sub') === 'mic' ? 'mic' : 'av';
+      if (nextKind === state.tableKind) return;
+      try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+      state._segSlideFrom = state.tableKind === 'mic' ? 1 : 0;
+      state.tableKind = nextKind;
       writeTableKind(state.tableKind);
       render();
       return;
