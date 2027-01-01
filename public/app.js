@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.8.3';
+  var APP_VERSION = '1.8.4';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1085,7 +1085,10 @@
           '<div class="field"><label for="reg-pw">비밀번호 (4자 이상)</label>' +
             '<input class="input" id="reg-pw" name="password" type="password" autocomplete="new-password" placeholder="사용할 비밀번호" required></div>' +
           '<div class="field"><label for="reg-pw2">비밀번호 확인</label>' +
-            '<input class="input" id="reg-pw2" name="password2" type="password" autocomplete="new-password" placeholder="비밀번호를 한 번 더" required></div>' +
+            '<div class="pw-confirm-wrap" id="reg-pw2-wrap">' +
+              '<input class="input" id="reg-pw2" name="password2" type="password" autocomplete="new-password" placeholder="비밀번호를 한 번 더" required>' +
+              '<span class="pw-match-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>' +
+            '</div></div>' +
           '<div id="auth-error" class="form-error hidden" role="alert"></div>' +
           '<button type="submit" class="btn btn-primary btn-block" id="register-submit" style="margin-top:12px">등록 요청 보내기</button>' +
         '</form>' +
@@ -3369,6 +3372,15 @@
         }, 180);
       }
       return;
+    }
+    if (t.id === 'reg-pw' || t.id === 'reg-pw2') {
+      var pwEl = document.getElementById('reg-pw');
+      var pw2El = document.getElementById('reg-pw2');
+      var wrap = document.getElementById('reg-pw2-wrap');
+      if (wrap && pwEl && pw2El) {
+        var matched = pwEl.value.length >= 4 && pwEl.value === pw2El.value;
+        wrap.classList.toggle('is-match', matched);
+      }
     }
     if (t.id === 'reg-pw') {
       if (regPwTimer) { clearTimeout(regPwTimer); regPwTimer = null; }
