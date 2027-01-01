@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.0.1';
+  var APP_VERSION = '2.0.2';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -129,8 +129,12 @@
     }
     return false;
   }
-  function helpReasonsFor(a) {
-    return isWeekendAssignment(a) ? HELP_WEEKEND_REASONS.slice() : HELP_WEEKDAY_REASONS.slice();
+  function helpReasonsFor(a, nowMs) {
+    if (isWeekendAssignment(a)) return HELP_WEEKEND_REASONS.slice();
+    var list = HELP_WEEKDAY_REASONS.slice();
+    var isToday = a && a.date === kstDateOfMs(nowMs == null ? Date.now() : nowMs);
+    if (!isToday) list.push('대면 집회 참석 불가');
+    return list;
   }
   function helpRequestEnabled() {
     return !(state && state.config && state.config.helpRequestEnabled === false);
@@ -2225,7 +2229,9 @@
     var dutyLabel = isHero
       ? ((DUTY_META[key] && DUTY_META[key].label) || String(key))
       : mine.map(function (k) { return (DUTY_META[k] && DUTY_META[k].label) || k; }).join('·');
-    var reasons = isHero ? helpReasonsFor(a) : HELP_UPCOMING_REASONS.slice();
+    var reasons = isHero
+      ? helpReasonsFor(a)
+      : helpReasonsFor(a).concat(HELP_UPCOMING_REASONS);
     helpModal = {
       source: isHero ? 'hero' : 'upcoming',
       assignmentId: a.id || a.date,
