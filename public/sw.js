@@ -21,7 +21,7 @@
  */
 'use strict';
 
-var VERSION = '2.1.1';
+var VERSION = '2.1.2';
 var SHELL_CACHE = 'cda-shell-' + VERSION;
 var SDK_PREFIX = 'cda-sdk-';                 // Firebase SDK(고정 버전) 스크립트 전용 캐시 이름 앞부분
 var SDK_CACHE = SDK_PREFIX + '10.12.2';
@@ -73,20 +73,46 @@ function showDutyNotification(title, body, opts) {
 
 /* ------------------------------------------------------- 알림 클릭 → 앱 열기
  * FCM 스크립트를 불러오기 전에 등록해야 합니다. (Firebase 문서 안내)
- * 이 앱이 직접 띄운 알림(data.cdaOwn === true)만 여기서 처리합니다. */
+ * v2.1.2: iOS FCM 자동 표시 알림은 data.cdaOwn 이 없고, 기존 앱 창이 열려 있으면
+ *         fcm_options.link 의 ?tab=my&helpId=... 쿼리를 무시하고 홈만 focus 할 수 있습니다.
+ *         따라서 모든 위치(data / FCM_MSG / fcmOptions / notification.tag)에서 URL 과 helpId 를 추출해
+ *         Help 알림(및 일반 알림 URL)을 이 서비스 워커가 직접 처리합니다. */
+function extractClickMeta(notification) {
+  var data = (notification && notification.data) || {};
+  var fcm = (data && data.FCM_MSG && typeof data.FCM_MSG === 'object') ? data.FCM_MSG : {};
+  var fcmData = (fcm.data && typeof fcm.data === 'object') ? fcm.data : {};
+  var fcmOpt = (fcm.fcmOptions && typeof fcm.fcmOptions === 'object') ? fcm.fcmOptions : {};
+  var rawUrl = data.url || fcmData.url || fcmOpt.link || '';
+  var helpId = '';
+  if (rawUrl) {
+    try { helpId = new URL(rawUrl, self.registration.scope).searchParams.get('helpId') || ''; } catch (e) {}
+  }
+  if (!helpId) {
+    helpId = String(data.helpRequestId || fcmData.helpRequestId || '').trim();
+  }
+  if (!helpId && notification && typeof notification.tag === 'string' && notification.tag.indexOf('help-') === 0) {
+    var tagId = notification.tag.slice(5).trim();
+    if (tagId && tagId !== 'request') helpId = tagId;
+  }
+  if (helpId && (!rawUrl || rawUrl.indexOf('helpId=') === -1)) {
+    rawUrl = './?tab=my&helpId=' + encodeURIComponent(helpId);
+  }
+  return { cdaOwn: !!data.cdaOwn, rawUrl: rawUrl, helpId: helpId };
+}
+
 self.addEventListener('notificationclick', function (event) {
-  var data = event.notification ? (event.notification.data || {}) : {};
-  if (!data.cdaOwn) return; // FCM 자동 표시 알림 → FCM 의 fcm_options.link 가 처리
+  var meta = extractClickMeta(event.notification);
+  // 우리가 직접 표시한 알림(cdaOwn)이거나 Help 알림·명시 URL 이 있는 FCM 알림은 직접 처리!
+  if (!meta.cdaOwn && !meta.helpId && !meta.rawUrl) return;
+  try { if (event.stopImmediatePropagation) event.stopImmediatePropagation(); } catch (e) {}
   event.notification.close();
   var targetUrl;
   try {
-    targetUrl = new URL(data.url || './?tab=my', self.registration.scope).href;
+    targetUrl = new URL(meta.rawUrl || './?tab=my', self.registration.scope).href;
   } catch (e) {
     targetUrl = self.registration.scope;
   }
-  // v2.1.0: Help 알림 클릭 링크(?tab=my&helpId=...)이면 helpId 를 꺼내 열린 앱 창에 바로 전달
-  var helpId = '';
-  try { helpId = new URL(targetUrl).searchParams.get('helpId') || ''; } catch (e) {}
+  var helpId = meta.helpId || '';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
       for (var i = 0; i < clientList.length; i++) {
@@ -97,7 +123,9 @@ self.addEventListener('notificationclick', function (event) {
               if (helpId) client.postMessage({ type: 'OPEN_HELP', helpId: helpId, url: targetUrl });
               else client.postMessage({ type: 'OPEN_TAB', url: targetUrl });
             } catch (e) {}
-          }).catch(function () {});
+          }).catch(function () {
+            if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+          });
         }
       }
       if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
