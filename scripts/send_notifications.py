@@ -253,17 +253,17 @@ def build_message(
     parts: List[str] = []
     if av_keys:
         parts.append(
-            "회중 앰프 %s 담당입니다. %s까지 도착해 주세요. (집회 시작 30분 전)"
-            % ("·".join(DUTY_LABELS[k] for k in av_keys), time12(arrive_hhmm))
+            "집회 %s 담당입니다."
+            % ("·".join(DUTY_LABELS[k] for k in av_keys),)
         )
     if mic_keys:
         parts.append(
-            "%s 담당입니다. %s 집회 시작입니다."
-            % ("·".join(DUTY_LABELS[k] for k in mic_keys), time12(start_hhmm))
+            "%s 담당입니다."
+            % ("·".join(DUTY_LABELS[k] for k in mic_keys),)
         )
-    body = "%s — %s" % (name, " ".join(parts))
-    duty_title = "·".join(DUTY_LABELS[k] for k in duties)
     rel = fmt_relative_day(at, day)
+    body = "%s — %s %s" % (name, rel, " ".join(parts))
+    duty_title = "·".join(DUTY_LABELS[k] for k in duties)
     title = "[임명] %s %s 집회 · %s" % (rel, time12(start_hhmm), duty_title)
 
     return {
@@ -1023,16 +1023,16 @@ def run_self_test() -> int:
     # 4) 메시지 문구
     m1 = build_message(thu, ["audio"], ["hours3"], "이학남", trig[1]["at"])
     check("3시간 전 제목", m1["title"], "[임명] 오늘 오후 7:30 집회 · 오디오")
-    check("3시간 전 본문", m1["body"], "이학남 — 회중 앰프 오디오 담당입니다. 오후 7:00까지 도착해 주세요. (집회 시작 30분 전)")
+    check("3시간 전 본문", m1["body"], "이학남 — 오늘 집회 오디오 담당입니다.")
     m2 = build_message(thu, ["audio"], ["dayBeforeEvening"], "이학남", trig[0]["at"])
     check("하루 전 저녁 제목", m2["title"], "[임명] 내일 오후 7:30 집회 · 오디오")
     m3 = build_message(thu, ["mic2"], ["hours1"], "한대교", thu and dt.datetime(2027, 1, 7, 18, 30, tzinfo=KST))
-    check("이동 마이크 본문", m3["body"], "한대교 — 이동 마이크 2 담당입니다. 오후 7:30 집회 시작입니다.")
+    check("이동 마이크 본문", m3["body"], "한대교 — 오늘 이동 마이크 2 담당입니다.")
     m4 = build_message(sun, ["video"], ["dayBeforeSame"], "강현석", trig_sun[0]["at"])
     check("24시간 전 제목(토요일→일요일)", m4["title"], "[임명] 내일 오후 1:00 집회 · 비디오")
-    check("24시간 전 본문", m4["body"], "강현석 — 회중 앰프 비디오 담당입니다. 오후 12:30까지 도착해 주세요. (집회 시작 30분 전)")
+    check("24시간 전 본문", m4["body"], "강현석 — 내일 집회 비디오 담당입니다.")
     m5 = build_message(thu, ["audio", "mic1"], ["hours3"], "이학남", trig[1]["at"])
-    check("두 임명 합친 본문", m5["body"], "이학남 — 회중 앰프 오디오 담당입니다. 오후 7:00까지 도착해 주세요. (집회 시작 30분 전) 이동 마이크 1 담당입니다. 오후 7:30 집회 시작입니다.")
+    check("두 임명 합친 본문", m5["body"], "이학남 — 오늘 집회 오디오 담당입니다. 이동 마이크 1 담당입니다.")
 
     # 5) 중복 방지 키
     check("키 형식(하루 전 저녁)", trigger_key(thu, "이학남", trig[0]["at"]), "2027-01-07__이학남__0106-2000")
@@ -1069,7 +1069,7 @@ def run_self_test() -> int:
     check("12:00 대상", sorted(by_name_12.keys()), ["강현석", "이학남"])
     check("두 임명 합친 알림", by_name_12["강현석"]["duties"], ["mic1", "video"])
     check("두 임명 합친 제목", by_name_12["강현석"]["message"]["title"], "[임명] 오늘 오후 1:00 집회 · 이동 마이크 1·비디오")
-    check("두 임명 합친 본문", by_name_12["강현석"]["message"]["body"], "강현석 — 회중 앰프 비디오 담당입니다. 오후 12:30까지 도착해 주세요. (집회 시작 30분 전) 이동 마이크 1 담당입니다. 오후 1:00 집회 시작입니다.")
+    check("두 임명 합친 본문", by_name_12["강현석"]["message"]["body"], "강현석 — 오늘 집회 비디오 담당입니다. 이동 마이크 1 담당입니다.")
     check("12:00 이학남 합친 종류", by_name_12["이학남"]["types"], ["hours1", "arrival30"])
 
     # 7) 승인 안 된 사람은 대상에서 빠짐 (일요일 3시간 전 = 10:00, 강현석 비디오 + 이학남 오디오)
