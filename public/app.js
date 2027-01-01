@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.5.8';
+  var APP_VERSION = '1.6.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1203,7 +1203,6 @@
             '<div class="arrival-text"><div class="arrival-sub">오디오/비디오는 집회 시작 30분 전까지 도착해주세요.</div></div></div>'
           : '') +
         (next.isSpecialDay && next.note ? '<div class="hero-note">' + esc(next.note) + '</div>' : '') +
-        (hasAV ? '' : '<div class="hero-start">도착은 특별히 없고, 집회 시작 시각에 맞춰 오시면 됩니다.</div>') +
       '</section>';
 
       if (upcoming.length > 1) {

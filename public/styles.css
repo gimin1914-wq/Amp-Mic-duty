@@ -688,7 +688,7 @@ img { max-width: 100%; }
 .assign-dday { flex: none; font-size: 0.82rem; font-weight: 700; color: var(--text-muted); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .assign-duties { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
 
-/* v1.5.2: 다가오는 임명 카드 역할 칩 — 15px 굵은 라벨 + 아이콘. 오디오·비디오=토스 블루, 이동 마이크=중립 그레이 */
+/* v1.6.0: 다가오는 임명 카드 역할 칩 — 임명표 역할 색상 토큰과 동일(라이트/다크 자동 대응) */
 .role-chip {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 6px 12px 6px 10px; border-radius: 12px;
@@ -696,8 +696,9 @@ img { max-width: 100%; }
   white-space: nowrap;
 }
 .role-chip-icon { flex: none; width: 16px; height: 16px; }
-.role-chip-audio, .role-chip-video { background: var(--primary-soft); color: var(--primary-strong); }
-.role-chip-mic { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.role-chip-audio { background: var(--role-audio-bg); color: var(--role-audio-fg); }
+.role-chip-video { background: var(--role-video-bg); color: var(--role-video-fg); }
+.role-chip-mic { background: var(--role-mic-bg); color: var(--role-mic-fg); }
 
 .pill {
   display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px;
