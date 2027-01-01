@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.9.0';
+  var APP_VERSION = '1.9.1';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1242,7 +1242,8 @@
         '<div class="hero-dayline">' + esc(DOW_KO[next.dayType] || '') + ' · ' + esc(time12(next.startTime)) + ' 집회 시작' + (next.isSpecialDay ? ' · 특별 일정' : '') + '</div>' +
         '<div class="hero-duties">' + nextDuties.map(function (k) {
           var meta = DUTY_META[k];
-          return '<span class="hero-duty">' + esc(meta.label) + '</span>';
+          var role = roleOfDuty(k);
+          return '<span class="hero-duty">' + (ROLE_ICON_SVG[role] || '') + '<span>' + esc(meta.label) + '</span></span>';
         }).join('') + '</div>' +
         (hasAV
           ? '<div class="hero-arrival"><div class="arrival-clock" aria-label="도착 시각 ' + esc(next.arrivalTime) + '">' + esc(next.arrivalTime) + '</div>' +
