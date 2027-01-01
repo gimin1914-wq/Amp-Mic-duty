@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.8.2';
+  var APP_VERSION = '1.8.3';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -668,6 +668,7 @@
     state.sentLogs = [];
     state.excel = null; // 로그아웃 시 엑셀 일괄 등록 입력값도 비움
     state.adminOpenMonths = {}; // v1.5.4: 로그아웃 시 월별 명단 펼침 상태 초기화
+    state._userPickedTableKind = false;
     state.pendingCount = 0;
     state.focusDate = null;
     state.authView = 'login';
@@ -3146,11 +3147,28 @@
   /* =========================================================================
    * 21. 이벤트 처리 (위임)
    * ========================================================================= */
+  // v1.8.3: 이동 마이크 임명만 있는 사람은 임명표 탭 기본값을 'mic'로, 양쪽 다 있거나 기타면 'av'로
+  function defaultTableKindForUser() {
+    if (!state.user || !state.assignments || !state.assignments.length) return 'av';
+    var name = state.user.name;
+    var hasAv = false, hasMic = false;
+    for (var i = 0; i < state.assignments.length; i++) {
+      var d = dutiesOf(state.assignments[i], name);
+      if (d.indexOf('audio') !== -1 || d.indexOf('video') !== -1) hasAv = true;
+      if (d.indexOf('mic1') !== -1 || d.indexOf('mic2') !== -1) hasMic = true;
+      if (hasAv) return 'av';
+    }
+    return hasMic ? 'mic' : 'av';
+  }
+
   function setTab(tab) {
     if (tab === 'admin' && state.user.role !== 'admin') return;
     var resolved = resolveTab(tab);
     if (!resolved) return;
     try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+    if (resolved === 'table' && !state._userPickedTableKind) {
+      state.tableKind = defaultTableKindForUser();
+    }
     if (state.showNotifCoach) {
       if (resolved === 'notify' && !pushEnabledForUser()) state.highlightEnablePush = true;
       state.showNotifCoach = false;
@@ -3208,6 +3226,7 @@
       if (nextKind === state.tableKind) return;
       try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
       state._segSlideFrom = state.tableKind === 'mic' ? 1 : 0;
+      state._userPickedTableKind = true;
       state.tableKind = nextKind;
       writeTableKind(state.tableKind);
       render();
