@@ -1,0 +1,79 @@
+rules_version = '2';
+
+// ============================================================================
+// 앰프/마이크 임명 — Firestore 보안 규칙
+// ----------------------------------------------------------------------------
+// 이 앱은 Firebase Auth 대신, Firestore에 저장한 "이름 + 비밀번호(SHA-256 해시)"로
+// 로그인합니다. (카드 등록이 필요 없는 Spark 무료 플랜에서 서버 인증 없이 동작하기 위함)
+//
+// 그래서 규칙이 "관리자인지"를 서버에서 증명할 수는 없습니다.
+//  · 규칙은 문서의 형식(스키마)을 검증합니다.
+//  · 승인 · 비밀번호 초기화 · 임명표 수정 권한은 앱 화면(관리자 탭)에서 판단합니다.
+//  · 알림 발송 기록(sentLogs)은 GitHub Actions 발송기(Admin SDK)만 씁니다. (규칙 우회)
+//
+// 자세한 보안 참고 사항은 README.md 의 "보안 참고" 절을 읽어 주세요.
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isHex64(v) {
+      return v is string && v.matches('^[0-9a-f]{64}$');
+    }
+
+    // 사용자 문서 형식 검사 (이름 · 역할 · 상태 · 비밀번호 해시 · salt)
+    function validUser(data) {
+      return data.keys().hasAll(['name', 'role', 'status', 'passwordHash', 'salt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 20
+        && data.role in ['admin', 'member']
+        && data.status in ['approved', 'pending', 'rejected']
+        && isHex64(data.passwordHash)
+        && data.salt is string && data.salt.size() >= 8 && data.salt.size() <= 64;
+    }
+
+    // 사용자(형제 계정) — 문서 ID = 이름
+    match /users/{userId} {
+      allow read: if true;
+      // 새로 만들어지는 문서는 '승인 대기(pending)' 또는 '승인됨(approved)' 만 허용
+      //   · pending  : 전용 링크로 들어온 사람의 신규 등록 요청
+      //   · approved : 관리자가 미리 사전 승인한 계정
+      allow create: if validUser(request.resource.data)
+        && request.resource.data.status in ['pending', 'approved']
+        && request.resource.data.name == userId;
+      // 수정(승인·승인 취소·비밀번호 초기화·관리자 지정/해제 등)은 형식을 지키면 허용됩니다.
+      //   · 관리자 지정/해제는 role 을 'admin' ↔ 'member' 로 바꾸는 update 이며,
+      //     validUser 가 role in ['admin', 'member'] 만 허용하므로 이 규칙을 그대로 통과합니다.
+      allow update: if validUser(request.resource.data);
+      allow delete: if true;
+    }
+
+    // 임명표 — 문서 ID = 날짜(YYYY-MM-DD)
+    match /assignments/{assignmentId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['id', 'date', 'dayType', 'startTime', 'arrivalTime'])
+        && request.resource.data.id == assignmentId
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && request.resource.data.dayType is string
+        && request.resource.data.startTime is string
+        && request.resource.data.startTime.matches('^([01]\\d|2[0-3]):[0-5]\\d$')
+        && request.resource.data.arrivalTime is string
+        && request.resource.data.arrivalTime.matches('^([01]\\d|2[0-3]):[0-5]\\d$');
+      allow delete: if true;
+    }
+
+    // 앱 설정(첫 시드 완료 표시 등) — 한 번 만들어지면 앱에서는 바꾸지 않습니다.
+    match /config/{docId} {
+      allow read: if true;
+      allow create: if request.resource.data.seeded == true;
+      allow update: if request.resource.data.seeded == true;
+      allow delete: if false;
+    }
+
+    // 알림 발송 기록 — GitHub Actions 발송기(Admin SDK)만 쓰고, 앱은 읽기만 합니다.
+    match /sentLogs/{logId} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>앰프/마이크 임명</title>
+  <meta name="description" content="회중 집회의 오디오·비디오와 이동 마이크 임명을 집회 전날과 당일에 미리 알려 주는 앱입니다.">
+  <meta name="theme-color" id="theme-color-meta" content="#f2f4f6">
+  <meta name="color-scheme" content="light dark">
+  <!-- v1.5.0: 저장된 화면 테마(시스템/화이트/다크)를 첫 페인트 전에 바로 반영 — 테마 깜박임 방지 -->
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('cda_theme_v1');
+        if (t !== 'light' && t !== 'dark') t = 'system';
+        var dark = t === 'dark' || (t === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (t !== 'system') document.documentElement.setAttribute('data-theme', t);
+        var m = document.getElementById('theme-color-meta');
+        if (m) m.setAttribute('content', dark ? '#101012' : '#f2f4f6');
+      } catch (e) {}
+    })();
+  </script>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="앰프/마이크 임명">
+  <meta name="format-detection" content="telephone=no">
+
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="icons/favicon-64.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- 앱이 그리는 화면 (로그인 화면 또는 탭 화면) -->
+  <div id="app" class="app" data-mode="local">
+    <!-- 첫 로딩 표시 -->
+    <div id="boot" class="boot-screen" role="status" aria-live="polite">
+      <img src="icons/icon-192.png" alt="" width="72" height="72" class="boot-logo">
+      <p class="boot-title">앰프/마이크 임명</p>
+      <p class="boot-desc">불러오는 중…</p>
+    </div>
+  </div>
+
+  <!-- 모달 / 토스트 -->
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="false"></div>
+
+  <noscript>
+    <div class="noscript-box">이 앱을 사용하려면 브라우저에서 JavaScript를 허용해 주세요.</div>
+  </noscript>
+
+  <!-- 1) 초기 임명표 시드 -->
+  <script src="data.js"></script>
+  <!-- 2) Firebase 설정 (없으면 로컬 테스트 모드로 동작) -->
+  <script src="firebase-config.js" onerror="window.__firebaseConfigMissing = true;"></script>
+  <!-- 3) 앱 본체 -->
+  <script src="app.js"></script>
+</body>
+</html>
