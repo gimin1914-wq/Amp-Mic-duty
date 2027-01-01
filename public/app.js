@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.8.7';
+  var APP_VERSION = '1.8.8';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -25,7 +25,6 @@
   var GRACE_MS = 60 * 60 * 1000; // 발송기가 예정 시각 이후 이 시간 안에 실행되면 발송 (send_notifications.py 와 동일)
 
   function $(sel, root) { return (root || document).querySelector(sel); }
-  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
   var ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   function esc(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, function (c) { return ESC_MAP[c]; }); }
   function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
@@ -151,7 +150,6 @@
     var h12 = hh % 12; if (h12 === 0) h12 = 12;
     return ap + ' ' + h12 + ':' + pad2(mm);
   }
-  function fmtKstDateTime(ms) { var d = msToDisplay(ms); return d.date + ' ' + d.time; }
   function fmtRelativeDay(atMs, meetingDate) {
     var diff = dateDiffDays(kstDateOfMs(atMs), meetingDate);
     if (diff === 0) return '오늘';
@@ -248,11 +246,11 @@
    * ========================================================================= */
   var NOTIFY_ORDER = ['dayBeforeEvening', 'dayBeforeSame', 'hours3', 'hours2', 'hours1'];
   var NOTIFY_TYPES = {
-    dayBeforeEvening: { key: 'dayBeforeEvening', label: '하루 전 저녁 8시', short: '하루 전 저녁', desc: '집회 전날 저녁 8시에 알려 드려요.', avOnly: false },
-    dayBeforeSame: { key: 'dayBeforeSame', label: '하루 전 같은 시각 (24시간 전)', short: '24시간 전', desc: '집회 시작 시각과 같은 시각, 하루 전에 알려 드려요.', avOnly: false },
-    hours3: { key: 'hours3', label: '당일 3시간 전', short: '3시간 전', desc: '집회 시작 3시간 전에 알려 드려요.', avOnly: false },
-    hours2: { key: 'hours2', label: '당일 2시간 전', short: '2시간 전', desc: '집회 시작 2시간 전에 알려 드려요.', avOnly: false },
-    hours1: { key: 'hours1', label: '당일 1시간 전', short: '1시간 전', desc: '집회 시작 1시간 전에 알려 드려요.', avOnly: false }
+    dayBeforeEvening: { label: '하루 전 저녁 8시', short: '하루 전 저녁', desc: '집회 전날 저녁 8시에 알려 드려요.' },
+    dayBeforeSame: { label: '하루 전 같은 시각 (24시간 전)', short: '24시간 전', desc: '집회 시작 시각과 같은 시각, 하루 전에 알려 드려요.' },
+    hours3: { label: '당일 3시간 전', short: '3시간 전', desc: '집회 시작 3시간 전에 알려 드려요.' },
+    hours2: { label: '당일 2시간 전', short: '2시간 전', desc: '집회 시작 2시간 전에 알려 드려요.' },
+    hours1: { label: '당일 1시간 전', short: '1시간 전', desc: '집회 시작 1시간 전에 알려 드려요.' }
   };
 
   function normalizeSettings(s) {
@@ -267,14 +265,11 @@
     return DUTY_KEYS.filter(function (k) { return assignment[k] && assignment[k] === name; });
   }
   function meetingStartMs(a) { return kstToMs(a.date, a.startTime); }
-  function meetingArrivalMs(a) { return kstToMs(a.date, a.arrivalTime); }
 
   // 한 사람의 한 집회에 대한 알림 시점 목록: [{ atMs, types: [...] }] (같은 시각은 합침)
   function triggersFor(assignment, duties, settings) {
     var st = normalizeSettings(settings);
     var startMs = meetingStartMs(assignment);
-    var arrivalMs = meetingArrivalMs(assignment);
-    var hasAV = duties.indexOf('audio') !== -1 || duties.indexOf('video') !== -1;
     var cands = [];
     if (st.dayBeforeEvening) cands.push({ type: 'dayBeforeEvening', atMs: kstToMs(shiftDate(assignment.date, -1), '20:00') });
     if (st.dayBeforeSame) cands.push({ type: 'dayBeforeSame', atMs: startMs - DAY_MS });
@@ -423,7 +418,7 @@
     return Promise.resolve(clone(user));
   };
   LocalStore.prototype.createUsersMany = function (users) {
-    var db = this.db, self = this;
+    var db = this.db;
     var created = 0;
     users.forEach(function (u) { if (!db.users[u.name]) { db.users[u.name] = clone(u); created++; } });
     this._persist();
@@ -602,13 +597,11 @@
     sentLogs: [],
     tab: 'my',
     authView: 'login',
-    pendingName: '',
     tableMonth: null,
     tableKind: readTableKind(),
     tableFilter: '',
     pendingCount: 0,
     focusDate: null,
-    busy: false,
     swReg: null,
     messagingBound: false,
     urlParamsApplied: false,
@@ -1178,7 +1171,6 @@
         });
       });
     }).then(function () {
-      state.pendingName = name;
       state.authView = 'pending-sent';
       render();
     }).catch(function (e) {
@@ -1386,7 +1378,6 @@
       '</div>';
 
     html += '<div class="chips" role="tablist" aria-label="월 선택">' + months.map(function (m) {
-      var count = state.assignments.filter(function (a) { return monthKey(a.date) === m; }).length;
       return '<button type="button" class="chip' + (m === mk ? ' active' : '') + '" data-action="table-month" data-month="' + esc(m) + '" role="tab" aria-selected="' + (m === mk) + '">' +
         esc(monthLabel(m)) + '<span class="chip-sub">' + (Number(m.split('-')[0]) === (SEED.meta || {}).year ? '' : m.split('-')[0] + '.') + '</span></button>';
     }).join('') + '</div>';
@@ -1564,7 +1555,7 @@
       NOTIFY_ORDER.map(function (k) {
         var t = NOTIFY_TYPES[k];
         return '<label class="notify-option"><input type="checkbox" data-change="notify-setting" data-key="' + k + '"' + (st[k] ? ' checked' : '') + '>' +
-          '<span class="no-text"><span class="no-title">' + esc(t.label) + (t.avOnly ? ' <span class="option-tag">오디오·비디오 전용</span>' : '') + '</span>' +
+          '<span class="no-text"><span class="no-title">' + esc(t.label) + '</span>' +
           '<span class="no-desc">' + esc(t.desc) + '</span></span></label>';
       }).join('') +
     '</div>';
@@ -1610,6 +1601,11 @@
       '<div id="' + prefix + '-msg" class="hidden"></div>' +
       '<button type="submit" class="btn ' + btnClass + ' btn-block" id="' + prefix + '-submit">' + esc(btnLabel) + '</button>' +
     '</form>';
+  }
+
+  // 계정 · 관리자 화면 맨 아래에 붙는 앱 버전 줄
+  function versionNoteHtml() {
+    return '<p class="note-line center">앰프/마이크 임명 v' + esc(APP_VERSION) + (MODE === 'local' ? ' · 로컬 테스트 모드' : '') + '</p>';
   }
 
   /* =========================================================================
@@ -1665,7 +1661,7 @@
       '<p class="note-line center" style="margin:10px 0 0">이 기기의 알림 연결을 끄고 로그인 화면으로 돌아갑니다.</p>' +
     '</div>';
 
-    html += '<p class="note-line center">앰프/마이크 임명 v' + APP_VERSION + (MODE === 'local' ? ' · 로컬 테스트 모드' : '') + '</p>';
+    html += versionNoteHtml();
     return html;
   }
 
@@ -1863,7 +1859,7 @@
       '<button type="button" class="btn btn-secondary btn-block" data-action="logout" id="admin-logout-btn">로그아웃</button>' +
     '</div>';
 
-    html += '<p class="note-line center">앰프/마이크 임명 v' + APP_VERSION + (MODE === 'local' ? ' · 로컬 테스트 모드' : '') + '</p>';
+    html += versionNoteHtml();
     return html;
   }
 
@@ -1885,6 +1881,19 @@
     return myScreenHtml();
   }
 
+  // 탭 · 세그먼트 표시등을 이전 위치에서 새 위치로 미끄러뜨립니다 (offsetWidth 를 한 번 읽어 transition 을 살림)
+  function playIndicatorSlide(el, fromIdx, toIdx) {
+    if (!el || fromIdx === toIdx) return;
+    void el.offsetWidth;
+    var run = function () {
+      el.style.transition = '';
+      el.classList.add('is-sliding');
+      el.style.transform = 'translateX(' + (toIdx * 100) + '%)';
+    };
+    if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(run);
+    else run();
+  }
+
   function render(opts) {
     opts = opts || {};
     var root = document.getElementById('app');
@@ -1894,20 +1903,9 @@
       root.setAttribute('data-mode', MODE);
       root.innerHTML = authHtml();
       if (typeof state._authSlideFrom === 'number') {
-        var authTo = state.authView === 'register' ? 1 : 0;
         var authFrom = state._authSlideFrom;
         state._authSlideFrom = null;
-        var authInd = document.getElementById('auth-tab-indicator');
-        if (authInd && authFrom !== authTo) {
-          void authInd.offsetWidth;
-          var runAuthSlide = function () {
-            authInd.style.transition = '';
-            authInd.classList.add('is-sliding');
-            authInd.style.transform = 'translateX(' + (authTo * 100) + '%)';
-          };
-          if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(runAuthSlide);
-          else runAuthSlide();
-        }
+        playIndicatorSlide(document.getElementById('auth-tab-indicator'), authFrom, state.authView === 'register' ? 1 : 0);
       }
       if (opts.keepScroll) safeScrollTo(scrollY);
       return;
@@ -1919,36 +1917,14 @@
       '<main class="main" id="main">' + currentScreenHtml() + '</main>' +
       tabbarHtml();
     if (typeof state._tabSlideFrom === 'number') {
-      var targetIdx = tabIndexFor(state.tab);
       var fromIdx = state._tabSlideFrom;
       state._tabSlideFrom = null;
-      var ind = document.getElementById('tab-indicator');
-      if (ind && fromIdx !== targetIdx) {
-        void ind.offsetWidth;
-        var runSlide = function () {
-          ind.style.transition = '';
-          ind.classList.add('is-sliding');
-          ind.style.transform = 'translateX(' + (targetIdx * 100) + '%)';
-        };
-        if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(runSlide);
-        else runSlide();
-      }
+      playIndicatorSlide(document.getElementById('tab-indicator'), fromIdx, tabIndexFor(state.tab));
     }
     if (typeof state._segSlideFrom === 'number') {
-      var segTo = state.tableKind === 'mic' ? 1 : 0;
       var segFrom = state._segSlideFrom;
       state._segSlideFrom = null;
-      var segInd = document.getElementById('table-seg-indicator');
-      if (segInd && segFrom !== segTo) {
-        void segInd.offsetWidth;
-        var runSeg = function () {
-          segInd.style.transition = '';
-          segInd.classList.add('is-sliding');
-          segInd.style.transform = 'translateX(' + (segTo * 100) + '%)';
-        };
-        if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(runSeg);
-        else runSeg();
-      }
+      playIndicatorSlide(document.getElementById('table-seg-indicator'), segFrom, state.tableKind === 'mic' ? 1 : 0);
     }
     if (opts.keepScroll) safeScrollTo(scrollY);
     if (state.accountAnchor) {
@@ -2023,12 +1999,6 @@
     var root = document.getElementById('modal-root');
     root.innerHTML = '<div class="modal-backdrop" data-modal-backdrop="1"><div class="modal" role="dialog" aria-modal="true">' + html + '</div></div>';
     try { document.body.style.overflow = 'hidden'; } catch (e) {}
-  }
-  function closeModal() {
-    var root = document.getElementById('modal-root');
-    if (root) root.innerHTML = '';
-    try { document.body.style.overflow = ''; } catch (e) {}
-    if (pendingConfirm) { var r = pendingConfirm; pendingConfirm = null; r(false); }
   }
   function confirmDialog(opts) {
     return new Promise(function (resolve) {
@@ -2278,7 +2248,6 @@
   }
 
   function adminApprove(name) {
-    var u = findUser(name);
     return store.updateUser(name, { status: 'approved', approvedAt: Date.now(), approvedBy: state.user.name }).then(function () {
       toast(name + ' 을(를) 승인했습니다. 이제 로그인할 수 있습니다.', 'ok');
       return loadAdminData();
@@ -2700,10 +2669,10 @@
   }
 
   /* --- 붙여넣은 텍스트 파싱 ---
-   * opt: { year, month, kind }  →  { items, errors, detected:{year,month,kind,title}, formatA, formatB } */
+   * opt: { year, month, kind }  →  { items, errors, detected:{year,month,kind} } */
   function excelParse(text, opt) {
     opt = opt || {};
-    var out = { items: [], errors: [], detected: { year: null, month: null, kind: null, title: '' }, formatA: false, formatB: false };
+    var out = { items: [], errors: [], detected: { year: null, month: null, kind: null } };
     var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
     var year = Number(opt.year) || (SEED.meta || {}).year || 2027;
     var month = Number(opt.month) || 1;
@@ -2721,7 +2690,6 @@
       else if (yM && yM[2] && Number(yM[2]) >= 1 && Number(yM[2]) <= 12) out.detected.month = Number(yM[2]);
       if (/이동\s*마이크|마이크|MIC/i.test(titleLine)) out.detected.kind = 'mic';
       else if (/회중\s*앰프|앰프|오디오|비디오/.test(titleLine)) out.detected.kind = 'av';
-      if (out.detected.year || out.detected.month) out.detected.title = titleLine;
     }
     if (out.detected.year) year = out.detected.year;
     if (out.detected.month) month = out.detected.month;
@@ -2794,7 +2762,6 @@
           if (dowCells[c0]) lastDow = dowCells[c0];
           groupDow.push(lastDow);
         }
-        out.formatA = true;
         pending = null;
         continue;
       }
@@ -2853,7 +2820,6 @@
           dowHint: rd0.dow, colDow: '', overrideDow: '',
           names: [excelCleanName(cells[1] || ''), excelCleanName(cells[2] || '')], extra: extraCell
         });
-        out.formatB = true;
         continue;
       }
 
@@ -2871,14 +2837,13 @@
     var kindKeys = kind === 'mic' ? ['mic1', 'mic2'] : ['audio', 'video'];
     var rows = parsed.items.map(function (it) {
       var cur = byDate[it.date] || null;
-      var row = { item: it, existing: cur, status: 'new', badges: [], changed: [] };
+      var row = { item: it, status: 'new', badges: [] };
       if (it.allEmpty && !cur) { row.status = 'skip'; return row; }
       if (cur) {
         var changed = [];
         kindKeys.forEach(function (k) { if (String(cur[k] || '') !== String(it.fields[k] || '')) changed.push(k); });
         if (it.timeExplicit && (cur.startTime !== it.startTime || cur.arrivalTime !== it.arrivalTime)) changed.push('time');
         if (it.isSpecialDay && it.overrideDow && (cur.dayType !== it.dayType || !cur.isSpecialDay)) changed.push('special');
-        row.changed = changed;
         row.status = changed.length ? 'overwrite' : 'same';
       }
       if (it.isSpecialDay) row.badges.push('special');
@@ -2886,7 +2851,7 @@
     });
     var counts = { 'new': 0, overwrite: 0, same: 0, skip: 0 };
     rows.forEach(function (r) { counts[r.status] = (counts[r.status] || 0) + 1; });
-    return { rows: rows, counts: counts, errors: parsed.errors, kind: kind, detected: parsed.detected, formatA: parsed.formatA, formatB: parsed.formatB };
+    return { rows: rows, counts: counts, errors: parsed.errors, kind: kind };
   }
 
   /* --- 기존 기록에 병합: 그 날짜의 ‘해당 종류’ 칸만 바꾼다 --- */

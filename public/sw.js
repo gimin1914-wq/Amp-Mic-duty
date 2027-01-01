@@ -1,5 +1,5 @@
 /*
- * 앰프/마이크 임명 — Service Worker (sw.js)  v1.5.5
+ * 앰프/마이크 임명 — Service Worker (sw.js)  v1.8.8
  * ---------------------------------------------------------------------------
  * 1) 오프라인 캐시 · 빠른 첫 화면:
  *      · 앱 껍데기(HTML/CSS/JS/아이콘/설정)는 stale-while-revalidate —
@@ -19,7 +19,7 @@
  */
 'use strict';
 
-var VERSION = '1.8.7';
+var VERSION = '1.8.8';
 var SHELL_CACHE = 'cda-shell-' + VERSION;
 var SDK_PREFIX = 'cda-sdk-';                 // Firebase SDK(고정 버전) 스크립트 전용 캐시 이름 앞부분
 var SDK_CACHE = SDK_PREFIX + '10.12.2';

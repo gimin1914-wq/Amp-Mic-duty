@@ -27,10 +27,9 @@
   · 하루 전 저녁 20:00          (집회 전날 저녁 8시)
   · 하루 전 같은 시각            (집회 시작 24시간 전)
   · 당일 3시간 전 / 2시간 전 / 1시간 전   (집회 시작 기준)
-  · 도착 30분 전                 (도착 시각 30분 전, 오디오·비디오 담당만)
-  · 같은 사람에게 같은 시각에 겹치는 알림(예: 오디오의 '1시간 전'과 '도착 30분 전'은 모두 18:30)은
+  · 같은 사람에게 같은 시각에 겹치는 알림(예: 시작 20:00 집회의 '하루 전 저녁 8시'와 '24시간 전')은
     하나로 합쳐서 보냅니다.
-  · 예정 시각이 지난 뒤 GRACE_MINUTES(기본 60분) 안에 실행된 경우에만 발송합니다.
+  · 예정 시각이 지난 뒤 GRACE_MINUTES(기본 120분) 안에 실행된 경우에만 발송합니다.
     (GitHub Actions 무료 cron 은 몇 분~십수 분 늦게 실행될 수 있어서 여유를 둡니다.)
 
 승인 대기(관리자) 알림 규칙
@@ -153,13 +152,6 @@ def normalize_settings(settings: Any) -> Dict[str, bool]:
     return out
 
 
-def duty_list(assignment: Dict[str, Any], name: str) -> List[str]:
-    """한 집회에서 이 사람에게 배정된 임명 키 목록 (mic1/mic2/audio/video)"""
-    if not name:
-        return []
-    return [k for k in DUTY_KEYS if (assignment.get(k) or "") == name]
-
-
 def assignment_people(assignment: Dict[str, Any]) -> List[Tuple[str, List[str]]]:
     """{사람 이름: [임명 키...]} (나타난 순서 유지)"""
     order: List[str] = []
@@ -175,32 +167,16 @@ def assignment_people(assignment: Dict[str, Any]) -> List[Tuple[str, List[str]]]
     return [(name, duties[name]) for name in order]
 
 
-def arrival_hhmm(assignment: Dict[str, Any]) -> str:
-    """도착 시각. 비어 있으면 시작 30분 전으로 계산합니다."""
-    value = assignment.get("arrivalTime")
-    if isinstance(value, str) and value.strip():
-        try:
-            parse_hhmm(value)
-            return value.strip()
-        except ValueError:
-            pass
-    start = kst_datetime(parse_date(assignment["date"]), assignment["startTime"])
-    earlier = start - dt.timedelta(minutes=30)
-    return "%02d:%02d" % (earlier.hour, earlier.minute)
-
-
 def triggers_for(
     assignment: Dict[str, Any], duties: List[str], settings: Any
 ) -> List[Dict[str, Any]]:
     """
     한 사람 · 한 집회에 대해 알림이 나갈 시각 목록.
-    반환: [{'at': datetime(KST), 'types': ['hours1', 'arrival30']}, ...] (시각 오름차순, 같은 시각은 합침)
+    반환: [{'at': datetime(KST), 'types': ['hours1']}, ...] (시각 오름차순, 같은 시각은 합침)
     """
     st = normalize_settings(settings)
     day = parse_date(assignment["date"])
     start = kst_datetime(day, assignment["startTime"])
-    arrive = kst_datetime(day, arrival_hhmm(assignment))
-    has_av = any(d in AV_DUTIES for d in duties)
 
     candidates: List[Tuple[str, dt.datetime]] = []
     if st["dayBeforeEvening"]:
@@ -243,7 +219,6 @@ def build_message(
     """푸시 알림 제목/본문/링크 (app.js buildMessage 와 동일한 문구)"""
     day = parse_date(assignment["date"])
     start_hhmm = assignment["startTime"]
-    arrive_hhmm = arrival_hhmm(assignment)
     av_keys = [k for k in duties if k in AV_DUTIES]
     mic_keys = [k for k in duties if k in ("mic1", "mic2")]
 
@@ -1008,7 +983,7 @@ def run_self_test() -> int:
     trig_mic = triggers_for(thu, ["mic1"], DEFAULT_NOTIFY)
     check("이동 마이크 기본 2개", [t["types"] for t in trig_mic], [["dayBeforeEvening"], ["hours3"]])
 
-    # 3) 일요일 13:00 오디오: 24시간 전(토 13:00), 하루 전 저녁(토 20:00), 3시간 전(10:00), 1시간 전 + 도착 30분 전(12:00)
+    # 3) 일요일 13:00 오디오: 24시간 전(토 13:00), 하루 전 저녁(토 20:00), 3시간 전(10:00), 2시간 전(11:00), 1시간 전(12:00)
     all_on = {k: True for k in NOTIFY_ORDER}
     trig_sun = triggers_for(sun, ["audio"], all_on)
     check("일요일 오디오 전체 트리거", [t["at"].strftime("%m-%d %H:%M") for t in trig_sun], ["01-09 13:00", "01-09 20:00", "01-10 10:00", "01-10 11:00", "01-10 12:00"])
@@ -1047,7 +1022,7 @@ def run_self_test() -> int:
     check("예정 60분 1초 → 지남(건너뜀)", len(collect_due(assignments, users, t_3h + dt.timedelta(minutes=60, seconds=1), 60)), 0)
     check("예정 1초 전 → 아직 아님", len(collect_due(assignments, users, t_3h - dt.timedelta(seconds=1), 60)), 0)
 
-    # 18:30(1시간 전 · 도착 30분 전) 에는 승인된 대상이 이학남(오디오 합친 알림) · 강현석(비디오 합친 알림) 두 명
+    # 18:30(1시간 전) 에는 승인된 대상이 이학남(오디오) · 강현석(비디오) 두 명
     t_1830 = dt.datetime(2027, 1, 7, 18, 30, tzinfo=KST)
     due_1830 = collect_due(assignments, users, t_1830, 60)
     check("18:30 대상", sorted(d["name"] for d in due_1830), ["강현석", "이학남"])
@@ -1057,7 +1032,7 @@ def run_self_test() -> int:
     check("18:30 강현석 = 비디오만", by_name_1830["강현석"]["duties"], ["video"])
 
     # 같은 집회에서 두 임명을 받은 사람(1/10 강현석: 이동 마이크 1 + 비디오)은 알림 하나로 합칩니다.
-    t_12 = dt.datetime(2027, 1, 10, 12, 0, tzinfo=KST)  # 13:00 집회 → 1시간 전 · 도착 30분 전 같은 시각
+    t_12 = dt.datetime(2027, 1, 10, 12, 0, tzinfo=KST)  # 13:00 집회 → 1시간 전
     due_12 = collect_due([thu, sun], users, t_12, 60)
     by_name_12 = {d["name"]: d for d in due_12}
     check("12:00 대상", sorted(by_name_12.keys()), ["강현석", "이학남"])
