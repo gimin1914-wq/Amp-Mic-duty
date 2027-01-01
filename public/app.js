@@ -2298,7 +2298,7 @@
     return head + meta +
       '<p class="help-modal-sub">' + (isHero
         ? esc(state.user.name) + ' 님이 이 임명을 대신해 줄 Help를 요청합니다. 사유를 고르면 <b>같은 날 임명이 없는 형제들</b>에게 알림이 갑니다.'
-        : '이 날 임명을 수행하기 어려우신가요? 사유를 고르면 <b>같은 날 임명이 없는 형제들</b>에게 알림이 갑니다.') + '</p>' +
+        : '이날 임명을 수행하기 어려우신가요? 사유를 고르면 <b>같은 날 임명이 없는 형제들</b>에게 알림이 갑니다.') + '</p>' +
       '<div class="help-reason-label">사유 선택</div>' +
       '<div class="help-reason-grid">' + opts + '</div>' + custom +
       '<div class="modal-actions">' +
