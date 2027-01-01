@@ -82,9 +82,9 @@
   --seg-active-fg: #1b64da;
 
   /* 플로팅 탭바 */
-  --tabbar-bg: rgba(255, 255, 255, 0.50);
-  --tabbar-border: rgba(255, 255, 255, 0.72);
-  --tabbar-shadow: 0 12px 34px rgba(23, 31, 40, 0.12), 0 2px 6px rgba(23, 31, 40, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(25, 31, 40, 0.07);
+  --tabbar-bg: rgba(255, 255, 255, 0.38);
+  --tabbar-border: rgba(25, 31, 40, 0.14);
+  --tabbar-shadow: 0 12px 34px rgba(23, 31, 40, 0.14), 0 2px 8px rgba(23, 31, 40, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(25, 31, 40, 0.09);
   --tab-fg: #6b7684;
   --tab-fg-active: #191f28;
   --tab-active-bg: rgba(25, 31, 40, 0.07);
@@ -186,7 +186,7 @@
     --seg-active-fg: #f2f4f6;
 
     --tabbar-bg: rgba(28, 28, 34, 0.42);
-    --tabbar-border: rgba(255, 255, 255, 0.18);
+    --tabbar-border: rgba(255, 255, 255, 0.24);
     --tabbar-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.09);
     --tab-fg: #8b95a1;
     --tab-fg-active: #ffffff;
@@ -276,9 +276,9 @@
     --seg-active-fg: #1b64da;
 
     /* 플로팅 탭바 */
-    --tabbar-bg: rgba(255, 255, 255, 0.50);
-    --tabbar-border: rgba(255, 255, 255, 0.72);
-    --tabbar-shadow: 0 12px 34px rgba(23, 31, 40, 0.12), 0 2px 6px rgba(23, 31, 40, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(25, 31, 40, 0.07);
+    --tabbar-bg: rgba(255, 255, 255, 0.38);
+    --tabbar-border: rgba(25, 31, 40, 0.14);
+    --tabbar-shadow: 0 12px 34px rgba(23, 31, 40, 0.14), 0 2px 8px rgba(23, 31, 40, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(25, 31, 40, 0.09);
     --tab-fg: #6b7684;
     --tab-fg-active: #191f28;
     --tab-active-bg: rgba(25, 31, 40, 0.07);
@@ -380,7 +380,7 @@ html[data-theme="dark"] {
   --seg-active-fg: #f2f4f6;
 
   --tabbar-bg: rgba(28, 28, 34, 0.42);
-  --tabbar-border: rgba(255, 255, 255, 0.18);
+  --tabbar-border: rgba(255, 255, 255, 0.24);
   --tabbar-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.09);
   --tab-fg: #8b95a1;
   --tab-fg-active: #ffffff;
