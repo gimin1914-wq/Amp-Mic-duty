@@ -9,6 +9,5 @@ self.FIREBASE_CONFIG = {
   storageBucket: "amp-mic-duty.firebasestorage.app",
   messagingSenderId: "36069402774",
   appId: "1:36069402774:web:9f3a88dba323b76fad3ab7",
-  vapidKey: "BJpLjYfE04kQuxncwIH_Aoz6c3xiXla2qo11m-6LdK95K9grKvcZ-xyOCK3HqLnjbi0eNse1GvEK3yTqBhbvOE0",
-  helpTriggerUrl: "https://silent-violet-88cc.gimin1914.workers.dev"
+  vapidKey: "BJpLjYfE04kQuxncwIH_Aoz6c3xiXla2qo11m-6LdK95K9grKvcZ-xyOCK3HqLnjbi0eNse1GvEK3yTqBhbvOE0"
 };
