@@ -975,6 +975,9 @@ details.fold .fold-body { padding-bottom: 14px; }
 .admin-month.is-open .am-chevron { transform: rotate(180deg); }
 .admin-month-body { padding: 0 14px 6px; border-top: 1px solid var(--border); }
 .admin-month-body .admin-assign:last-child { border-bottom: 0; }
+/* v1.6.2: 펼친 달 안쪽 상단 — 이 달 전체 삭제 버튼 */
+.admin-month-tools { display: flex; justify-content: flex-end; padding: 10px 0 4px; }
+.admin-month-tools .btn { font-weight: 800; }
 
 .code-box {
   display: flex; gap: 8px; align-items: center; background: var(--surface-2); border: 0;

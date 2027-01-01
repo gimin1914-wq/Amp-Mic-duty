@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.6.1';
+  var APP_VERSION = '1.6.2';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -405,6 +405,13 @@
     return Promise.resolve(n);
   };
   LocalStore.prototype.deleteAssignment = function (id) { delete this.db.assignments[id]; this._persist(); return Promise.resolve(); };
+  // v1.6.2: 한 달치 임명표 일괄 삭제 — id 목록을 지우고 지운 건수를 돌려줍니다.
+  LocalStore.prototype.deleteAssignments = function (ids) {
+    var db = this.db, n = 0;
+    (ids || []).forEach(function (id) { if (db.assignments && db.assignments[id]) { delete db.assignments[id]; n++; } });
+    if (n) this._persist();
+    return Promise.resolve(n);
+  };
   LocalStore.prototype.listUsers = function () {
     var db = this.db;
     return Promise.resolve(Object.keys(db.users).map(function (k) { return clone(db.users[k]); }));
@@ -499,6 +506,22 @@
   };
   FirebaseStore.prototype.deleteAssignment = function (id) {
     return this.db.collection('assignments').doc(id).delete();
+  };
+  // v1.6.2: 한 달치 임명표 일괄 삭제 — Firestore writeBatch로 400건씩 나눠 지웁니다.
+  FirebaseStore.prototype.deleteAssignments = function (ids) {
+    var clean = (ids || []).filter(function (id) { return !!id; });
+    if (!clean.length) return Promise.resolve(0);
+    var db = this.db, chunks = [];
+    for (var i = 0; i < clean.length; i += 400) chunks.push(clean.slice(i, i + 400));
+    var chain = Promise.resolve();
+    chunks.forEach(function (chunk) {
+      chain = chain.then(function () {
+        var batch = db.batch();
+        chunk.forEach(function (id) { batch.delete(db.collection('assignments').doc(id)); });
+        return batch.commit();
+      });
+    });
+    return chain.then(function () { return clean.length; });
   };
   FirebaseStore.prototype.listUsers = function () {
     return this.db.collection('users').get().then(function (q) {
@@ -617,6 +640,13 @@
     return out;
   }
 
+  // v1.6.2: 알림 발송 로그는 지민 님(최초 관리자, SEED.admin.name) 본인에게만 보여 줍니다.
+  //          나중에 admin 역할을 받은 다른 관리자에게는 카드도, logs 조회도 하지 않습니다.
+  function isSuperAdmin() {
+    var owner = (SEED.admin && SEED.admin.name) || '박지민';
+    return !!(state.user && state.user.name === owner);
+  }
+
   /* =========================================================================
    * 6. 세션
    * ========================================================================= */
@@ -715,11 +745,12 @@
   function loadAdminData() {
     if (!state.user || state.user.role !== 'admin') { state.users = []; state.pendingCount = 0; return Promise.resolve(); }
     if (!store) return Promise.resolve();
-    return Promise.all([store.listUsers(), store.listSentLogs(40)]).then(function (res) {
+    var logsJob = isSuperAdmin() ? store.listSentLogs(40) : Promise.resolve([]);
+    return Promise.all([store.listUsers(), logsJob]).then(function (res) {
       state.users = res[0].sort(function (a, b) {
         return (a.createdAt || 0) - (b.createdAt || 0) || String(a.name).localeCompare(String(b.name), 'ko');
       });
-      state.sentLogs = res[1];
+      state.sentLogs = res[1] || [];
       state.pendingCount = state.users.filter(function (u) { return u.status === 'pending'; }).length;
       saveCacheSoon();
     }).catch(function (e) {
@@ -821,7 +852,7 @@
       user: cacheUserForDisplay(state.user),
       assignments: (state.assignments || []).slice(0, CACHE_MAX_ASSIGNMENTS),
       users: isAdmin ? (state.users || []).map(cacheUserRowForAdmin).filter(Boolean) : [],
-      sentLogs: isAdmin ? (state.sentLogs || []).slice(0, CACHE_MAX_LOGS).map(cacheLogRow) : [],
+      sentLogs: (isAdmin && isSuperAdmin()) ? (state.sentLogs || []).slice(0, CACHE_MAX_LOGS).map(cacheLogRow) : [],
       updatedAt: Date.now()
     };
   }
@@ -854,7 +885,7 @@
     state.user = userFromCache(c.user);
     state.assignments = c.assignments.filter(function (a) { return a && a.id && a.date; }).map(clone).sort(byDateAsc);
     state.users = state.user.role === 'admin' ? c.users.filter(function (u) { return u && u.name; }).map(clone) : [];
-    state.sentLogs = state.user.role === 'admin' ? c.sentLogs.map(clone) : [];
+    state.sentLogs = (state.user.role === 'admin' && isSuperAdmin()) ? c.sentLogs.map(clone) : [];
     state.pendingCount = state.users.filter(function (u) { return u.status === 'pending'; }).length;
     state.tableFilter = '';
     state.authView = 'login';
@@ -924,7 +955,7 @@
     render({ keepScroll: true });
   }
   function realtimeApplyLogs(list) {
-    if (!state.user || state.user.role !== 'admin') return;
+    if (!state.user || state.user.role !== 'admin' || !isSuperAdmin()) return;
     list.sort(function (a, b) { return (b.sentAtMs || 0) - (a.sentAtMs || 0); });
     if (logSigList(list) === logSigList(state.sentLogs)) return;
     state.sentLogs = list.slice(0, 40);
@@ -961,9 +992,11 @@
     any = watch('assignments', db.collection('assignments'), realtimeApplyAssignments) || any;
     if (state.user.role === 'admin') {
       any = watch('users', db.collection('users'), realtimeApplyUsers) || any;
-      try {
-        any = watch('sentLogs', db.collection('sentLogs').orderBy('sentAtMs', 'desc').limit(40), realtimeApplyLogs) || any;
-      } catch (e) { /* orderBy/limit 미지원 환경은 건너뜀 */ }
+      if (isSuperAdmin()) {
+        try {
+          any = watch('sentLogs', db.collection('sentLogs').orderBy('sentAtMs', 'desc').limit(40), realtimeApplyLogs) || any;
+        } catch (e) { /* orderBy/limit 미지원 환경은 건너뜀 */ }
+      }
     }
     if (any) realtime.active = true;
   }
@@ -1725,7 +1758,12 @@
           '<svg class="am-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>' +
         '</button>';
       if (open) {
-        html += '<div class="admin-month-body" id="admin-month-' + esc(mk) + '">' + list.map(function (a) {
+        // v1.6.2: 펼친 달 안쪽 상단에 한 달치 통째 삭제 버튼
+        html += '<div class="admin-month-body" id="admin-month-' + esc(mk) + '">' +
+          '<div class="admin-month-tools">' +
+            '<button type="button" class="btn btn-sm btn-danger" data-action="admin-delete-month" data-month="' + esc(mk) + '">이 달 전체 삭제 (' + list.length + '건)</button>' +
+          '</div>' +
+          list.map(function (a) {
           var summary = DUTY_KEYS.filter(function (k) { return a[k]; }).map(function (k) { return DUTY_META[k].shortLabel + ' ' + a[k]; }).join(' · ');
           return '<details class="admin-assign" data-assign="' + esc(a.id) + '"><summary>' +
             '<span class="aa-date">' + esc(dateShort(a.date)) + ' ' + esc(a.startTime) + '</span>' +
@@ -1760,7 +1798,8 @@
       '<p class="note-line" style="margin:6px 0 0">사용 방법: 링크 공유 → 들어온 사람이 [신규 등록 요청]으로 이름·비밀번호 등록 → 위 <b>승인 대기</b>에서 [승인] → 그때부터 로그인해 홈 화면에 추가하고 알림을 켤 수 있습니다.</p>' +
     '</div>';
 
-    /* --- 6) 알림 발송 로그 --- */
+    /* --- 6) 알림 발송 로그 (v1.6.2: 지민 님 본인에게만 표시) --- */
+    if (isSuperAdmin()) {
     html += '<div class="card" id="admin-logs">' +
       '<div class="card-head"><div><h3 class="card-title">알림 발송 로그</h3><p class="card-sub">' + (MODE === 'firebase' ? 'GitHub Actions 발송기가 10분마다 기록합니다.' : '로컬 테스트 모드에서는 [테스트 알림 보내기] 기록만 남습니다.') + '</p></div>' +
       '<button type="button" class="btn btn-sm btn-secondary" data-action="admin-refresh-logs">새로고침</button></div>';
@@ -1779,6 +1818,7 @@
         }).join('') + '</tbody></table></div>';
     }
     html += '</div>';
+    }
 
     /* --- 7) 내 계정 (계정 정보 · 비밀번호 변경 · 로그아웃) --- */
     html += '<div class="card" id="admin-account">' +
@@ -2386,6 +2426,28 @@
       if (!ok) return;
       return store.deleteAssignment(id).then(function () { return reloadAssignments(); }).then(function () {
         toast(dateLabel(id) + ' 임명을 삭제했습니다.');
+        render({ keepScroll: true });
+      }).catch(function (e) { toast('삭제하지 못했습니다: ' + (e.message || e), 'err'); });
+    });
+  }
+
+  // v1.6.2: 관리자 > 임명표 관리 — 한 달치 임명표를 통째로 삭제
+  function adminDeleteMonth(ym) {
+    if (!ym) return Promise.resolve();
+    var list = state.assignments.filter(function (a) { return monthKey(a.date) === ym; });
+    if (!list.length) return Promise.resolve();
+    var label = monthLabelFull(ym);
+    var n = list.length;
+    return confirmDialog({
+      title: '월별 임명표 삭제',
+      message: label + '의 임명표 ' + n + '건을 모두 삭제할까요?\n삭제 후에는 되돌릴 수 없습니다.',
+      confirmLabel: '전체 삭제', danger: true
+    }).then(function (ok) {
+      if (!ok) return;
+      var ids = list.map(function (a) { return a.id; });
+      return store.deleteAssignments(ids).then(function () { return reloadAssignments(); }).then(function () {
+        if (state.adminOpenMonths[ym]) delete state.adminOpenMonths[ym];
+        toast(label + ' 임명표 ' + n + '건을 삭제했습니다.');
         render({ keepScroll: true });
       }).catch(function (e) { toast('삭제하지 못했습니다: ' + (e.message || e), 'err'); });
     });
@@ -3070,6 +3132,7 @@
       if (action === 'admin-add-assignment') { assignmentFormModal('add'); return; }
       if (action === 'admin-edit-assignment') { assignmentFormModal('edit', el.getAttribute('data-id')); return; }
       if (action === 'admin-delete-assignment') { adminDeleteAssignment(el.getAttribute('data-id')); return; }
+      if (action === 'admin-delete-month') { adminDeleteMonth(el.getAttribute('data-month')); return; }
       // v1.5.0: 엑셀 일괄 등록
       if (action === 'excel-toggle') { excelToggle(); return; }
       if (action === 'excel-kind') { excelSetKind(el.getAttribute('data-kind')); return; }
