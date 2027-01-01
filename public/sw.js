@@ -19,7 +19,7 @@
  */
 'use strict';
 
-var VERSION = '2.0.7';
+var VERSION = '2.0.8';
 var SHELL_CACHE = 'cda-shell-' + VERSION;
 var SDK_PREFIX = 'cda-sdk-';                 // Firebase SDK(고정 버전) 스크립트 전용 캐시 이름 앞부분
 var SDK_CACHE = SDK_PREFIX + '10.12.2';

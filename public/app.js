@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.0.7';
+  var APP_VERSION = '2.0.8';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1397,7 +1397,7 @@
           if (!helpRequestEnabled()) return dutyBox;
           var hSent = hasOpenHelpRequest(next.id, k);
           return '<div class="hero-duty-row">' + dutyBox +
-            '<button type="button" class="hero-help-btn' + (hSent ? ' is-sent' : '') + '" data-action="help-open" data-source="hero" data-id="' + esc(next.id) + '" data-duty="' + esc(k) + '">' + (hSent ? '요청됨' : 'Help 요청') + '</button></div>';
+            '<button type="button" class="hero-help-btn' + (hSent ? ' is-sent' : '') + '" data-action="help-open" data-source="hero" data-id="' + esc(next.id) + '" data-duty="' + esc(k) + '">' + (hSent ? '요청됨' : 'Help') + '</button></div>';
         }).join('') + '</div>' +
         (hasAV
           ? '<div class="hero-arrival"><div class="arrival-clock" aria-label="도착 시각 ' + esc(next.arrivalTime) + '">' + esc(next.arrivalTime) + '</div>' +
@@ -1447,7 +1447,7 @@
       var cardKey = duties[0];
       var cardSent = hasOpenHelpRequest(a.id, cardKey);
       dutiesHtml = '<div class="assign-foot">' + dutiesHtml +
-        '<button type="button" class="assign-help-btn' + (cardSent ? ' is-sent' : '') + '" data-action="help-open" data-source="upcoming" data-id="' + esc(a.id) + '" data-duty="' + esc(cardKey) + '">' + (cardSent ? '요청됨' : 'Help 요청') + '</button></div>';
+        '<button type="button" class="assign-help-btn' + (cardSent ? ' is-sent' : '') + '" data-action="help-open" data-source="upcoming" data-id="' + esc(a.id) + '" data-duty="' + esc(cardKey) + '">' + (cardSent ? '요청됨' : 'Help') + '</button></div>';
     }
     return '<div class="' + cls + '" data-date="' + esc(a.date) + '">' +
       '<div class="' + boxCls + '"><div class="db-month">' + (d.getUTCMonth() + 1) + '월</div><div class="db-day">' + d.getUTCDate() + '</div><div class="db-dow">' + DOW_SHORT[dow] + '</div></div>' +
@@ -1876,11 +1876,11 @@
     /* --- 1-2) Help 요청 기능 ON/OFF (v2.0.0) --- */
     var helpOn = helpRequestEnabled();
     html += '<div class="card" id="admin-help-setting">' +
-      '<div class="card-head"><div><h3 class="card-title">Help 요청 기능</h3><p class="card-sub">끄면 내 임명·다가오는 일정의 Help 요청 버튼이 숨겨집니다.</p></div></div>' +
+      '<div class="card-head"><div><h3 class="card-title">Help 기능</h3><p class="card-sub">끄면 내 임명·다가오는 일정의 Help 버튼이 숨겨집니다.</p></div></div>' +
       '<label class="setting-row" for="help-request-toggle">' +
-        '<div class="setting-main"><div class="setting-title">Help 요청 버튼 표시</div>' +
-          '<div class="setting-sub">' + (helpOn ? '지금 <b>켜짐</b> — 임명 옆에 Help 요청 버튼이 보이고, 요청하면 같은 날 임명이 없는 형제들에게 알림이 갑니다.' : '지금 <b>꺼짐</b> — 버튼과 요청 메뉴가 모두 숨겨지고 알림도 발송되지 않습니다.') + '</div></div>' +
-        '<span class="switch"><input type="checkbox" id="help-request-toggle" data-change="help-request-enabled"' + (helpOn ? ' checked' : '') + ' aria-label="Help 요청 기능 켜기/끄기"><span class="switch-track" aria-hidden="true"></span></span>' +
+        '<div class="setting-main"><div class="setting-title">Help 버튼 표시</div>' +
+          '<div class="setting-sub">' + (helpOn ? '지금 <b>켜짐</b> — 임명 옆에 Help 버튼이 보이고, 요청하면 같은 날 임명이 없는 형제들에게 알림이 갑니다.' : '지금 <b>꺼짐</b> — 버튼과 요청 메뉴가 모두 숨겨지고 알림도 발송되지 않습니다.') + '</div></div>' +
+        '<span class="switch"><input type="checkbox" id="help-request-toggle" data-change="help-request-enabled"' + (helpOn ? ' checked' : '') + ' aria-label="Help 기능 켜기/끄기"><span class="switch-track" aria-hidden="true"></span></span>' +
       '</label>' +
     '</div>';
 
@@ -2008,7 +2008,7 @@
           var what = log.kind === 'test' ? (log.title || '테스트 알림') : ((log.duties || '') + ' · ' + (log.types || ''));
           if (log.kind === 'help') {
             kindText = 'Help · ' + (log.date || '') + ' ' + (log.requesterName || log.name || '');
-            what = (log.title || 'Help 요청') + ' · ' + (log.body || '');
+            what = (log.title || 'Help') + ' · ' + (log.body || '');
           }
           var skipped = log.status === 'skipped';
           var resText = skipped ? '건너뜀' : (log.ok ? '성공' : '실패');
@@ -2273,14 +2273,14 @@
   function helpModalHtml() {
     var h = helpModal;
     if (!h) return '';
-    var head = '<div class="modal-head"><h3 class="modal-title">Help 요청</h3>' +
+    var head = '<div class="modal-head"><h3 class="modal-title">Help</h3>' +
       '<button type="button" class="modal-close" data-action="help-close" aria-label="닫기">✕</button></div>';
     var meta = '<div class="help-modal-meta"><span class="help-meta-date">' + esc(dateLabel(h.date)) + '</span>' +
       '<span class="help-meta-duty">' + esc(h.dutyLabel) + '</span></div>';
     if (h.loading) return head + meta + '<div class="help-modal-loading">확인 중…</div>';
     if (h.existing) {
       return head + meta +
-        '<div class="help-already"><b>이미 Help 요청을 보냈습니다.</b>' +
+        '<div class="help-already"><b>이미 Help를 보냈습니다.</b>' +
           '<div class="help-already-sub">' + esc(dateLabel(h.date)) + ' · ' + esc(h.dutyLabel) + ' · ' + esc(helpReasonText(h.existing)) + '</div>' +
           '<div class="help-already-sub">같은 날 임명이 없는 형제들에게 알림이 갑니다.</div></div>' +
         '<div class="modal-actions">' +
@@ -2356,13 +2356,13 @@
     store.createHelpRequest(doc).then(function (saved) {
       if (helpModal === snapshot) { helpModal = null; closeModalSilent(); }
       state.helpRequests = (state.helpRequests || []).concat([saved || doc]);
-      toast('Help 요청을 보냈습니다. 같은 날 임명이 없는 형제들에게 알림이 갑니다.', 'ok');
+      toast('Help를 보냈습니다. 같은 날 임명이 없는 형제들에게 알림이 갑니다.', 'ok');
       notifyHelpTrigger((saved && saved.id) || '');
       render({ keepScroll: true });
     }).catch(function (e) {
       console.warn('Help 요청 저장 실패', e);
       if (helpModal === snapshot) { helpModal.submitting = false; renderHelpModal(); }
-      toast('Help 요청을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.', 'err');
+      toast('Help를 보내지 못했습니다. 잠시 후 다시 시도해 주세요.', 'err');
     });
   }
   function setHelpRequestEnabled(enabled) {
@@ -2374,7 +2374,7 @@
       if (!next && helpModal) closeHelpModal();
       saveCacheSoon();
       render({ keepScroll: true });
-      toast(next ? 'Help 요청 기능을 켰습니다.' : 'Help 요청 기능을 껐습니다.', next ? 'ok' : undefined);
+      toast(next ? 'Help 기능을 켰습니다.' : 'Help 기능을 껐습니다.', next ? 'ok' : undefined);
     }).catch(function (e) {
       console.warn('Help 요청 설정 저장 실패', e);
       render({ keepScroll: true });
@@ -3552,7 +3552,7 @@
       store.deleteHelpRequest(cancelId).then(function () {
         state.helpRequests = (state.helpRequests || []).filter(function (x) { return x && x.id !== cancelId; });
         if (helpModal === cancelSnap) { helpModal = null; closeModalSilent(); }
-        toast('Help 요청을 취소했습니다.', 'ok');
+        toast('Help를 취소했습니다.', 'ok');
         render();
       }).catch(function (e) {
         console.warn('Help 요청 취소 실패', e);

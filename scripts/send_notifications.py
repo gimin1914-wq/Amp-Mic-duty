@@ -14,7 +14,7 @@
   ▶ v2.0.0: Help 요청(helpRequests.status == "open")이 있으면,
     그 날짜에 오디오/비디오/이동 마이크 1·2 중 하나라도 임명이 있는 사람을 모두 제외하고,
     승인된 사용자 중 당일 임명이 없고 요청자 본인도 아닌 사람의 기기로
-    "[Help 요청] {M/D (요일)} {역할}" · "{요청자} · {사유}할 동안 대신해줄 형제가 필요합니다." 알림을 보냅니다.
+    "[Help] {M/D (요일)} {역할}" · "{요청자} · {사유}할 동안 대신해줄 형제가 필요합니다." 알림을 보냅니다.
     (sentLogs 문서 ID = help__{helpRequest 문서 ID} — 한 번만 발송)
     관리자가 Help 요청 기능을 끄면(config/app.helpRequestEnabled == false) 발송을 건너뜁니다.
 
@@ -625,7 +625,7 @@ def build_help_message(req: Dict[str, Any]) -> Dict[str, Any]:
     else:
         body = "%s · %s할 동안 대신해줄 형제가 필요합니다." % (requester, reason_text)
     return {
-        "title": "[Help 요청] %s %s" % (date_label, duty_label),
+        "title": "[Help] %s %s" % (date_label, duty_label),
         "body": body,
         "url": HELP_URL,
         "tag": "help-%s" % (doc_id or "request"),
@@ -1696,14 +1696,14 @@ def run_self_test() -> int:
           ["강현석", "김효선", "이의준", "이학남", "최순규", "한대교", "홍석현"])
 
     hm = build_help_message(help_req)
-    check("Help 제목", hm["title"], "[Help 요청] 1/7 (목) 오디오")
+    check("Help 제목", hm["title"], "[Help] 1/7 (목) 오디오")
     check("Help 본문", hm["body"], "박지민 · 사회할 동안 대신해줄 형제가 필요합니다.")
     check("Help data.type", build_data_payload({"key": "help__req1", "message": hm}).get("type"), "help_request")
     check("Help 클릭 링크", absolute_link("https://cda.web.app/", hm["url"]), "https://cda.web.app/?tab=my")
     check("Help 기타 직접입력 본문", build_help_message({**help_req, "reason": "기타", "customReason": "시험"})["body"], "박지민 · 기타 (시험) / 당일 교대가 필요합니다.")
     check("Help 기타 빈 입력 본문", build_help_message({**help_req, "reason": "기타", "customReason": "  "})["body"], "박지민 · 기타 / 당일 교대가 필요합니다.")
     hm_weekend = build_help_message({**help_req, "id": "req2", "date": "2027-01-10", "dutyKey": "mic1", "dutyLabel": "이동 마이크 1", "reason": "공강"})
-    check("Help 주말 제목(일요일)", hm_weekend["title"], "[Help 요청] 1/10 (일) 이동 마이크 1")
+    check("Help 주말 제목(일요일)", hm_weekend["title"], "[Help] 1/10 (일) 이동 마이크 1")
     check("Help 주말 본문", hm_weekend["body"], "박지민 · 공강할 동안 대신해줄 형제가 필요합니다.")
     check("Help 중복 방지 키", help_log_key("req1"), "help__req1")
 
@@ -1755,7 +1755,7 @@ def run_self_test() -> int:
     check("Help 발송: 토큰 있는 대상 2대에만", sorted(m.kw.get("token") for m in hmsg.sent), ["t-hs", "t-kh"])
     check("Help 당일 임명자·요청자·미승인 기기로는 발송 안 함",
           [m.kw.get("token") for m in hmsg.sent if m.kw.get("token") in ("t-ih", "t-gh", "t-ij", "t-hd", "t-pj", "t-yh")], [])
-    check("Help 발송 제목", hmsg.sent[0].kw["notification"].kw["title"], "[Help 요청] 1/7 (목) 오디오")
+    check("Help 발송 제목", hmsg.sent[0].kw["notification"].kw["title"], "[Help] 1/7 (목) 오디오")
     check("Help 발송 본문", hmsg.sent[0].kw["notification"].kw["body"], "박지민 · 사회할 동안 대신해줄 형제가 필요합니다.")
     check("Help 발송 data.type", (hmsg.sent[0].kw.get("data") or {}).get("type"), "help_request")
     hlog = hdb.collections["sentLogs"].get("help__req1", {})
