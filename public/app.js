@@ -1025,7 +1025,7 @@
         '<div class="pending-box">' +
           '<div class="pending-icon" aria-hidden="true">📨</div>' +
           '<h3>등록 요청을 보냈습니다</h3>' +
-          '<p><b>' + esc(state.pendingName) + '</b> 으로 등록 요청이 저장되었습니다.<br>관리자가 승인하면 그때부터 로그인할 수 있습니다.<br>승인 전에는 로그인 화면에서 같은 이름으로 다시 시도해 주세요.</p>' +
+          '<p><b>' + esc(state.pendingName) + '</b> 으로 등록 요청이 저장되었습니다.<br>관리자가 승인하면 그때부터 로그인할 수 있습니다.</p>' +
           '<button type="button" class="btn btn-primary btn-block" data-action="auth-view" data-view="login">로그인 화면으로</button>' +
         '</div>';
     } else if (state.authView === 'register') {
@@ -1571,6 +1571,11 @@
     var approved = u.status === 'approved';
     var statusText = approved ? '승인됨' : (u.status === 'rejected' ? '거절됨' : '승인 대기');
     var statusCls = approved ? 'st-ok' : (u.status === 'rejected' ? 'st-bad' : 'st-warn');
+    var perm = (typeof Notification !== 'undefined') ? Notification.permission : 'default';
+    var hasToken = !!(u.fcmTokens && u.fcmTokens.length);
+    var notifyOn = (perm === 'granted') && (MODE === 'local' || hasToken);
+    var notifyText = notifyOn ? '켜짐' : (perm === 'denied' ? '차단됨' : '꺼짐');
+    var notifyCls = notifyOn ? 'st-ok' : (perm === 'denied' ? 'st-bad' : 'st-warn');
     var html = '';
 
     /* --- 1) 내 프로필 --- */
@@ -1586,7 +1591,7 @@
         '<div class="status-tile"><div class="st-label">승인 상태</div><div class="st-value ' + statusCls + '">' + statusText + '</div></div>' +
         '<div class="status-tile"><div class="st-label">임명 횟수</div><div class="st-value">' + total + '회</div></div>' +
         '<div class="status-tile"><div class="st-label">다가오는 임명</div><div class="st-value">' + upcoming.length + '회</div></div>' +
-        '<div class="status-tile"><div class="st-label">연결 모드</div><div class="st-value">' + esc(MODE === 'firebase' ? 'Firebase 연결' : '로컬 테스트 모드') + '</div></div>' +
+        '<div class="status-tile"><div class="st-label">알림 상태</div><div class="st-value ' + notifyCls + '">' + notifyText + '</div></div>' +
       '</div>' +
       '<p class="acct-breakdown">역할별 · MIC1 <b>' + counts.mic1 + '</b>회 · MIC2 <b>' + counts.mic2 + '</b>회 · 오디오 <b>' + counts.audio + '</b>회 · 비디오 <b>' + counts.video + '</b>회</p>' +
       '<div class="acct-divider"></div>' +
@@ -1605,7 +1610,7 @@
       '<p class="note-line center" style="margin:10px 0 0">이 기기의 알림 연결을 끄고 로그인 화면으로 돌아갑니다.</p>' +
     '</div>';
 
-    html += '<p class="note-line center">앰프/마이크 임명 v' + APP_VERSION + ' · ' + (MODE === 'firebase' ? 'Firebase 연결' : '로컬 테스트 모드') + '</p>';
+    html += '<p class="note-line center">앰프/마이크 임명 v' + APP_VERSION + (MODE === 'local' ? ' · 로컬 테스트 모드' : '') + '</p>';
     return html;
   }
 
@@ -1796,7 +1801,7 @@
       '<button type="button" class="btn btn-secondary btn-block" data-action="logout" id="admin-logout-btn">로그아웃</button>' +
     '</div>';
 
-    html += '<p class="note-line center">앰프/마이크 임명 v' + APP_VERSION + ' · ' + (MODE === 'firebase' ? 'Firebase 연결' : '로컬 테스트 모드') + '</p>';
+    html += '<p class="note-line center">앰프/마이크 임명 v' + APP_VERSION + (MODE === 'local' ? ' · 로컬 테스트 모드' : '') + '</p>';
     return html;
   }
 
