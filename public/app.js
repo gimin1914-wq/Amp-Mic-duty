@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.7.4';
+  var APP_VERSION = '1.7.5';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -3276,14 +3276,18 @@
 
   // v1.5.0: 입력 중에도 엑셀 붙여넣기 내용을 상태에 보관 (다시 그릴 때 유지)
   // v1.7.3: 로그인 아이디에 완성형 한글 3글자 입력이 끝나면 비밀번호 칸으로 자동 이동
+  // v1.7.5: 신규 등록 요청의 이름(3글자) → 비밀번호(4자 이상, 입력 멈춤 1초) → 비밀번호 확인 자동 이동
+  var regPwTimer = null;
   function maybeAdvanceLoginPw(input, ev) {
-    if (!input || input.id !== 'login-name') return;
+    if (!input) return;
+    var nextId = input.id === 'login-name' ? 'login-pw' : (input.id === 'reg-name' ? 'reg-pw' : '');
+    if (!nextId) return;
     var val = (input.value || '').trim();
     if (val.length < 3) { delete input.dataset.autoJumped; return; }
     if (input.dataset.autoJumped === '1') return;
     if (ev && ev.inputType && ev.inputType.indexOf('delete') === 0) return;
     if (!/^[가-힣]{3}$/.test(val)) return;
-    var pw = document.getElementById('login-pw');
+    var pw = document.getElementById(nextId);
     if (!pw || pw.value) return;
     input.dataset.autoJumped = '1';
     try { pw.focus(); } catch (e) {}
@@ -3291,12 +3295,12 @@
 
   function handleInput(ev) {
     var t = ev.target;
-    if (t && t.id === 'excel-text') { excelState().text = t.value; return; }
-    if (t && t.id === 'login-name' && !ev.isComposing) {
+    if (!t) return;
+    if (t.id === 'excel-text') { excelState().text = t.value; return; }
+    if ((t.id === 'login-name' || t.id === 'reg-name') && !ev.isComposing) {
       var val = (t.value || '').trim();
       if (val.length < 3) { delete t.dataset.autoJumped; return; }
       if (/^[가-힣]{3}$/.test(val)) {
-        // iOS 한글 조합 중 마지막 받침 입력을 기다렸다가 이동
         var snap = val;
         setTimeout(function () {
           if (document.activeElement === t && (t.value || '').trim() === snap) {
@@ -3304,6 +3308,23 @@
           }
         }, 180);
       }
+      return;
+    }
+    if (t.id === 'reg-pw') {
+      if (regPwTimer) { clearTimeout(regPwTimer); regPwTimer = null; }
+      var pv = t.value || '';
+      if (pv.length < 4) { delete t.dataset.autoJumped; return; }
+      if (ev && ev.inputType && ev.inputType.indexOf('delete') === 0) return;
+      if (t.dataset.autoJumped === '1') return;
+      regPwTimer = setTimeout(function () {
+        regPwTimer = null;
+        if (document.activeElement !== t) return;
+        if ((t.value || '').length < 4) return;
+        var pw2 = document.getElementById('reg-pw2');
+        if (!pw2 || pw2.value) return;
+        t.dataset.autoJumped = '1';
+        try { pw2.focus(); } catch (e) {}
+      }, 1000);
     }
   }
 
@@ -3478,7 +3499,7 @@
     document.addEventListener('change', handleChange);
     document.addEventListener('input', handleInput);
     document.addEventListener('compositionend', function (ev) {
-      if (ev.target && ev.target.id === 'login-name') maybeAdvanceLoginPw(ev.target, ev);
+      if (ev.target && (ev.target.id === 'login-name' || ev.target.id === 'reg-name')) maybeAdvanceLoginPw(ev.target, ev);
     });
     if ('serviceWorker' in navigator) {
       try { navigator.serviceWorker.addEventListener('message', handleSwMessage); } catch (e) {}
