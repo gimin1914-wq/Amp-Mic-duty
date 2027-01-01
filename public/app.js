@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '1.8.6';
+  var APP_VERSION = '1.8.7';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -3165,7 +3165,10 @@
     }
     var action = el.getAttribute('data-action');
     if (action === 'go-notify-coach') { setTab('notify'); return; }
-    if (action === 'tab') { setTab(el.getAttribute('data-tab')); return; }
+    if (action === 'tab') {
+      if (state._lastTouchTabAt && Date.now() - state._lastTouchTabAt < 400) return;
+      setTab(el.getAttribute('data-tab')); return;
+    }
     if (action === 'auth-view') {
       var nextView = el.getAttribute('data-view') || 'login';
       if (nextView === state.authView) return;
@@ -3548,6 +3551,25 @@
       else if (themeMq.addListener) themeMq.addListener(onThemeScheme);
     } catch (e) {}
     document.addEventListener('click', handleClick);
+    // v1.8.7: iOS 관성 스크롤 중 click이 씹혀도 하단 탭바를 누르면 즉시 전환
+    var tabTouch = null;
+    document.addEventListener('touchstart', function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest('.tabbar button[data-action="tab"]') : null;
+      if (!btn || !ev.touches || ev.touches.length !== 1) { tabTouch = null; return; }
+      var t0 = ev.touches[0];
+      tabTouch = { btn: btn, tab: btn.getAttribute('data-tab'), x: t0.clientX, y: t0.clientY, ts: Date.now() };
+    }, { passive: true });
+    document.addEventListener('touchend', function (ev) {
+      if (!tabTouch || !ev.changedTouches || !ev.changedTouches.length) return;
+      var info = tabTouch; tabTouch = null;
+      var t1 = ev.changedTouches[0];
+      if (Math.hypot(t1.clientX - info.x, t1.clientY - info.y) > 10) return;
+      if (Date.now() - info.ts > 450) return;
+      if (!info.tab || info.tab === state.tab) return;
+      ev.preventDefault();
+      state._lastTouchTabAt = Date.now();
+      setTab(info.tab);
+    }, { passive: false });
     document.addEventListener('submit', handleSubmit);
     document.addEventListener('change', handleChange);
     document.addEventListener('input', handleInput);
