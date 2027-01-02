@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.3.8';
+  var APP_VERSION = '2.3.9';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1246,8 +1246,12 @@
         '<div class="hero-duties">' + nextDuties.map(function (k) {
           var meta = DUTY_META[k];
           var role = roleOfDuty(k);
-          return '<span class="hero-duty">' + (ROLE_ICON_SVG[role] || '') + '<span>' + esc(meta.label) + '</span></span>';
+          return '<button type="button" class="hero-duty hero-duty-btn" data-action="toggle-team" data-scope="hero" aria-expanded="false">' +
+            (ROLE_ICON_SVG[role] || '') + '<span>' + esc(meta.label) + '</span>' +
+            '<svg class="team-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
+          '</button>';
         }).join('') + '</div>' +
+        teamExpandHtml(next, name, 'hero') +
         (hasAV
           ? '<div class="hero-arrival"><div class="arrival-clock" aria-label="도착 시각 ' + esc(next.arrivalTime) + '">' + esc(next.arrivalTime) + '</div>' +
             '<div class="arrival-text"><div class="arrival-sub">집회 시작 30분 전까지 도착해주세요.</div></div></div>'
@@ -1276,10 +1280,29 @@
     return html;
   }
 
+  function teamExpandHtml(a, name, variant) {
+    var others = DUTY_KEYS.filter(function (k) { return a[k] !== name; });
+    if (!others.length) return '';
+    var items = others.map(function (k) {
+      var meta = DUTY_META[k];
+      var role = roleOfDuty(k);
+      var person = a[k] ? esc(a[k]) : '미배정';
+      var isEmpty = !a[k];
+      return '<div class="team-item role-' + role + (isEmpty ? ' is-empty' : '') + '">' +
+        '<span class="ti-icon" aria-hidden="true">' + (ROLE_ICON_SVG[role] || '') + '</span>' +
+        '<div class="ti-text"><span class="ti-role">' + esc(meta.label) + '</span><span class="ti-name">' + person + '</span></div>' +
+      '</div>';
+    }).join('');
+    var title = '<div class="team-title"><span class="team-dot" aria-hidden="true"></span>함께 맡는 형제들</div>';
+    return '<div class="team-expand ' + (variant === 'hero' ? 'hero-team-expand' : 'assign-team-expand') + '" aria-hidden="true">' +
+      '<div class="team-expand-inner"><div class="team-panel">' + title + '<div class="team-grid">' + items + '</div></div></div>' +
+    '</div>';
+  }
+
   function assignCardHtml(a, name, nowMs, isPast) {
     var duties = dutiesOf(a, name);
     var isToday = kstDateOfMs(nowMs) === a.date;
-    var cls = 'assign-card' + (isToday ? ' is-today' : '') + (a.isSpecialDay ? ' is-special' : '');
+    var cls = 'assign-card is-expandable' + (isToday ? ' is-today' : '') + (a.isSpecialDay ? ' is-special' : '');
     var d = dateObj(a.date);
     var dow = DOW_KEYS[d.getUTCDay()];
     var boxCls = 'date-box' + (dow === 'sunday' ? ' is-sun' : (dow === 'saturday' ? ' is-sat' : ''));
@@ -1290,19 +1313,25 @@
       var dd = countdownLabel(a, nowMs);
       if (dd !== '오늘') dday = '<span class="assign-dday">' + esc(dd) + '</span>';
     }
-    return '<div class="' + cls + '" data-date="' + esc(a.date) + '">' +
-      '<div class="' + boxCls + '"><div class="db-month">' + (d.getUTCMonth() + 1) + '월</div><div class="db-day">' + d.getUTCDate() + '</div><div class="db-dow">' + DOW_SHORT[dow] + '</div></div>' +
-      '<div class="assign-body">' +
-        '<div class="assign-head">' +
-          '<div class="assign-date-line">' + esc(dateLabel(a.date)) +
-            (isToday && !isPast ? ' <span class="pill pill-today">오늘</span>' : '') +
-            (a.isSpecialDay ? ' <span class="pill pill-special">' + esc(a.note || '특별 일정') + '</span>' : '') +
-            (isPast ? ' <span class="pill pill-muted">지남</span>' : '') +
+    return '<div class="' + cls + '" data-date="' + esc(a.date) + '" data-action="toggle-team" data-scope="card" role="button" tabindex="0" aria-expanded="false">' +
+      '<div class="assign-top">' +
+        '<div class="' + boxCls + '"><div class="db-month">' + (d.getUTCMonth() + 1) + '월</div><div class="db-day">' + d.getUTCDate() + '</div><div class="db-dow">' + DOW_SHORT[dow] + '</div></div>' +
+        '<div class="assign-body">' +
+          '<div class="assign-head">' +
+            '<div class="assign-date-line">' + esc(dateLabel(a.date)) +
+              (isToday && !isPast ? ' <span class="pill pill-today">오늘</span>' : '') +
+              (a.isSpecialDay ? ' <span class="pill pill-special">' + esc(a.note || '특별 일정') + '</span>' : '') +
+              (isPast ? ' <span class="pill pill-muted">지남</span>' : '') +
+            '</div>' +
+            '<div class="assign-right">' + dday +
+              '<svg class="team-chev assign-chev" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
+            '</div>' +
           '</div>' +
-          dday +
+          '<div class="assign-duties">' + duties.map(dutyChipHtml).join('') + '</div>' +
         '</div>' +
-        '<div class="assign-duties">' + duties.map(dutyChipHtml).join('') + '</div>' +
-      '</div></div>';
+      '</div>' +
+      teamExpandHtml(a, name, 'card') +
+    '</div>';
   }
 
   function summaryHtml(mine) {
@@ -3299,6 +3328,18 @@
       return;
     }
     var action = el.getAttribute('data-action');
+    if (action === 'toggle-team') {
+      try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+      var scope = el.getAttribute('data-scope');
+      var container = scope === 'hero' ? el.closest('.hero-card') : el;
+      if (!container) return;
+      var panel = container.querySelector('.team-expand');
+      if (!panel) return;
+      var open = container.classList.toggle('is-team-open');
+      panel.setAttribute('aria-hidden', open ? 'false' : 'true');
+      el.setAttribute('aria-expanded', open ? 'true' : 'false');
+      return;
+    }
     if (action === 'go-notify-coach') { setTab('notify'); return; }
     if (action === 'go-my-account') {
       try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
