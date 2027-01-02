@@ -417,7 +417,7 @@ img { max-width: 100%; }
 /* ---------- 상단바 ---------- */
 .topbar {
   position: fixed; top: 0; left: 0; right: 0; z-index: 30;
-  padding-top: var(--safe-top);
+  padding-top: calc(var(--safe-top) + 14px);
   border-bottom: 1px solid var(--border);
   isolation: isolate;
 }
@@ -459,7 +459,7 @@ img { max-width: 100%; }
 
 .main {
   max-width: 720px; margin: 0 auto;
-  padding: calc(16px + var(--safe-top) + var(--topbar-h)) calc(16px + var(--safe-right)) calc(104px + var(--safe-bottom)) calc(16px + var(--safe-left));
+  padding: calc(16px + var(--safe-top) + var(--topbar-h) + 14px) calc(16px + var(--safe-right)) calc(104px + var(--safe-bottom)) calc(16px + var(--safe-left));
 }
 
 .section-title {
