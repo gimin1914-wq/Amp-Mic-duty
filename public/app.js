@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.2.2';
+  var APP_VERSION = '2.2.3';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1138,7 +1138,9 @@
       if (user.status !== 'approved') throw { friendly: '로그인할 수 없는 계정 상태입니다. 관리자에게 문의해 주세요.' };
       return hashPassword(pw, user.salt || '').then(function (hash) {
         if (hash !== user.passwordHash) throw { friendly: '비밀번호가 올바르지 않습니다.' };
-        return startSession(user);
+        return startSession(user).then(function () {
+          showPreapprovedNoticeIfNeeded(user.name);
+        });
       });
     }).catch(function (e) {
       if (btn) btn.disabled = false;
@@ -2026,6 +2028,21 @@
     var root = document.getElementById('modal-root');
     if (root) root.innerHTML = '';
     try { document.body.style.overflow = ''; } catch (e) {}
+  }
+  function showPreapprovedNoticeIfNeeded(name) {
+    var key = 'cda_preapproved_notice_v1_' + name;
+    try {
+      if (localStorage.getItem(key) === '1') return;
+      localStorage.setItem(key, '1');
+    } catch (e) {}
+    openModal(
+      '<div class="modal-head"><h3 class="modal-title">사전 승인된 계정입니다</h3>' +
+      '<button type="button" class="modal-close" data-action="modal-cancel" aria-label="닫기">✕</button></div>' +
+      '<p class="modal-msg">관리자가 미리 승인한 계정이라 바로 로그인되었습니다. 비밀번호는 암호화되어 저장되며, 승인된 형제분들만 이용할 수 있습니다.</p>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn btn-primary" data-action="modal-cancel" style="flex:1">확인</button>' +
+      '</div>'
+    );
   }
 
   /* =========================================================================
