@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.3.10';
+  var APP_VERSION = '2.3.11';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1195,7 +1195,7 @@
   var ROLE_ICON_SVG = {
     audio: '<svg class="role-chip-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>',
     video: '<svg class="role-chip-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3.2" y="6.8" width="11.6" height="10.4" rx="2.4"/><path d="M14.8 10.6l5.4-3v8.8l-5.4-3"/></svg>',
-    mic: '<svg class="role-chip-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="15.4" cy="7.6" r="4.2"/><path d="M14.1 5.1l4.8 4.8" stroke-width="1.4" opacity="0.65"/><path d="M11.7 9.9L5.5 16.1a2 2 0 0 0 2.8 2.8l6.2-6.2"/></svg>'
+    mic: '<svg class="role-chip-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><g transform="rotate(42 12 12)"><circle cx="12" cy="7.4" r="4.1"/><path d="M8.1 7.4h7.8" stroke-width="1.45" opacity="0.65"/><path d="M9.6 10.7l.85 9.0a1.55 1.55 0 0 0 3.1 0l.85-9.0"/></g></svg>'
   };
   function dutyChipHtml(key) {
     var meta = DUTY_META[key];
