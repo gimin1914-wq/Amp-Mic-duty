@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.2.0';
+  var APP_VERSION = '2.2.1';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -3298,7 +3298,7 @@
         if (document.activeElement === input && (input.value || '').trim() === snap) {
           maybeAdvanceLoginPw(input, ev);
         }
-      }, 800);
+      }, 700);
     }
   }
   function maybeAdvanceLoginPw(input, ev) {
