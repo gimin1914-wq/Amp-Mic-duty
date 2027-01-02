@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.2.5';
+  var APP_VERSION = '2.2.6';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -3315,6 +3315,24 @@
   // v1.7.5: 신규 등록 요청의 이름(3글자) → 비밀번호(4자 이상, 입력 멈춤 1초) → 비밀번호 확인 자동 이동
   var regPwTimer = null;
   var nameJumpTimer = null;
+  var changePwJumpTimer = null;
+  function scheduleChangePwAdvance(input, nextId, ev) {
+    if (changePwJumpTimer) { clearTimeout(changePwJumpTimer); changePwJumpTimer = null; }
+    if (!input || !nextId) return;
+    var val = input.value || '';
+    if (val.length < 4) { delete input.dataset.autoJumped; return; }
+    if (input.dataset.autoJumped === '1') return;
+    if (ev && ev.inputType && ev.inputType.indexOf('delete') === 0) return;
+    var snap = val;
+    changePwJumpTimer = setTimeout(function () {
+      changePwJumpTimer = null;
+      if (document.activeElement !== input || input.value !== snap) return;
+      var nextEl = document.getElementById(nextId);
+      if (!nextEl || nextEl.value) return;
+      input.dataset.autoJumped = '1';
+      try { nextEl.focus(); } catch (e) {}
+    }, 700);
+  }
   function scheduleNameAdvance(input, ev) {
     if (nameJumpTimer) { clearTimeout(nameJumpTimer); nameJumpTimer = null; }
     if (!input) return;
@@ -3367,6 +3385,10 @@
     if (t.id === 'cp-current' || t.id === 'cp-new' || t.id === 'cp-new2' ||
         t.id === 'ap-current' || t.id === 'ap-new' || t.id === 'ap-new2') {
       updatePasswordSubmitState(t.form);
+      if (t.id === 'cp-current') scheduleChangePwAdvance(t, 'cp-new', ev);
+      else if (t.id === 'cp-new') scheduleChangePwAdvance(t, 'cp-new2', ev);
+      else if (t.id === 'ap-current') scheduleChangePwAdvance(t, 'ap-new', ev);
+      else if (t.id === 'ap-new') scheduleChangePwAdvance(t, 'ap-new2', ev);
       return;
     }
     if (t.id === 'login-name' || t.id === 'reg-name') {
