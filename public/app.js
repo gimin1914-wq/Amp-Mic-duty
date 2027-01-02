@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.3.9';
+  var APP_VERSION = '2.3.10';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1191,11 +1191,11 @@
     if (!meta || meta.group === 'mic') return 'mic';
     return key === 'video' ? 'video' : 'audio';
   }
-  /* v1.9.2: 오디오 아이콘을 앱 아이콘의 5줄 음높낮이(사운드 바)로 통일 */
+  /* v1.9.2: 오디오 아이콘을 앱 아이콘의 5줄 음높낮이(사운드 바)로 통일 / v2.3.10: 무선 핸드헬드 마이크 아이콘 적용 */
   var ROLE_ICON_SVG = {
     audio: '<svg class="role-chip-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>',
     video: '<svg class="role-chip-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3.2" y="6.8" width="11.6" height="10.4" rx="2.4"/><path d="M14.8 10.6l5.4-3v8.8l-5.4-3"/></svg>',
-    mic: '<svg class="role-chip-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="3.2" width="6" height="10.6" rx="3"/><path d="M5.6 11.2a6.4 6.4 0 0 0 12.8 0"/><path d="M12 17.6v3.2"/></svg>'
+    mic: '<svg class="role-chip-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="15.4" cy="7.6" r="4.2"/><path d="M14.1 5.1l4.8 4.8" stroke-width="1.4" opacity="0.65"/><path d="M11.7 9.9L5.5 16.1a2 2 0 0 0 2.8 2.8l6.2-6.2"/></svg>'
   };
   function dutyChipHtml(key) {
     var meta = DUTY_META[key];
@@ -1281,7 +1281,17 @@
   }
 
   function teamExpandHtml(a, name, variant) {
-    var others = DUTY_KEYS.filter(function (k) { return a[k] !== name; });
+    var myDuties = dutiesOf(a, name);
+    var myMain = myDuties[0] || '';
+    var TEAM_ORDER = {
+      video: ['audio', 'mic1', 'mic2'],
+      audio: ['video', 'mic1', 'mic2'],
+      mic1:  ['mic2', 'video', 'audio'],
+      mic2:  ['mic1', 'video', 'audio']
+    };
+    var pref = TEAM_ORDER[myMain] || ['audio', 'video', 'mic1', 'mic2'];
+    var others = pref.filter(function (k) { return a[k] !== name; });
+    DUTY_KEYS.forEach(function (k) { if (a[k] !== name && others.indexOf(k) === -1) others.push(k); });
     if (!others.length) return '';
     var items = others.map(function (k) {
       var meta = DUTY_META[k];
