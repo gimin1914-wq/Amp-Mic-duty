@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.2.4';
+  var APP_VERSION = '2.2.5';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1224,7 +1224,7 @@
     if (state.user.mustChangePassword) {
       var acctIsAdmin = state.user.role === 'admin';
       html += '<div class="warn-box" style="margin-bottom:12px"><b>임시 비밀번호로 로그인했습니다.</b><br>다른 사람이 아는 비밀번호일 수 있으니 [' + (acctIsAdmin ? '관리자' : '계정') + '] 탭의 <b>내 계정</b>에서 새 비밀번호로 바꿔 주세요. ' +
-        '<button type="button" class="btn btn-sm btn-secondary" data-action="tab" data-tab="' + (acctIsAdmin ? 'admin' : 'account') + '" style="margin-left:6px">바꾸러 가기</button></div>';
+        '<button type="button" class="btn btn-sm btn-secondary" data-action="tab" data-tab="' + (acctIsAdmin ? 'admin' : 'account') + '" data-focus-pw="1" style="margin-left:6px">바꾸러 가기</button></div>';
     }
 
     if (!mine.length) {
@@ -1655,7 +1655,9 @@
     '</div>';
 
     /* --- 2) 비밀번호 변경 --- */
-    html += '<div class="card" id="account-password">' +
+    var pwPulseCls = state._pulsePwCard ? ' is-pw-soft-pulse' : '';
+    if (state._pulsePwCard) state._pulsePwCard = false;
+    html += '<div class="card' + pwPulseCls + '" id="account-password">' +
       '<div class="card-head"><div><h3 class="card-title">비밀번호 변경</h3><p class="card-sub">임시 비밀번호를 새 비밀번호로 바꿔 주세요.</p></div></div>' +
       passwordFormHtml('cp', 'change-password-form', '비밀번호 변경') +
     '</div>';
@@ -1847,7 +1849,9 @@
     }
 
     /* --- 7) 내 계정 (계정 정보 · 비밀번호 변경 · 로그아웃) --- */
-    html += '<div class="card" id="admin-account">' +
+    var adminPwPulseCls = state._pulsePwCard ? ' is-pw-soft-pulse' : '';
+    if (state._pulsePwCard) state._pulsePwCard = false;
+    html += '<div class="card' + adminPwPulseCls + '" id="admin-account">' +
       '<div class="card-head"><div><h3 class="card-title">내 계정</h3><p class="card-sub">지금 로그인한 관리자 계정입니다.</p></div></div>' +
       '<div class="profile-head">' +
         '<div class="profile-avatar" aria-hidden="true">' + esc(String(state.user.name || '?').slice(0, 1)) + '</div>' +
@@ -3152,7 +3156,16 @@
     if (action === 'go-notify-coach') { setTab('notify'); return; }
     if (action === 'tab') {
       if (state._lastTouchTabAt && Date.now() - state._lastTouchTabAt < 400) return;
-      setTab(el.getAttribute('data-tab')); return;
+      var wantPwPulse = el.getAttribute('data-focus-pw') === '1';
+      if (wantPwPulse) state._pulsePwCard = true;
+      setTab(el.getAttribute('data-tab'));
+      if (wantPwPulse) {
+        setTimeout(function () {
+          var card = document.getElementById('account-password') || document.getElementById('admin-account');
+          if (card) { try { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} }
+        }, 60);
+      }
+      return;
     }
     if (action === 'auth-view') {
       var nextView = el.getAttribute('data-view') || 'login';

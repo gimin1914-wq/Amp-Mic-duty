@@ -688,6 +688,16 @@ img { max-width: 100%; }
   50%      { opacity: 0.56; box-shadow: 0 0 0 6px rgba(49, 130, 246, 0.20); transform: scale(0.985); }
 }
 
+/* v2.2.5: 비밀번호 바꾸러 가기 → 0.7초 뒤 비밀번호 변경 카드 은은한 1회 숨쉬기 강조 */
+#account-password.is-pw-soft-pulse,
+#admin-account.is-pw-soft-pulse {
+  animation: pw-card-soft-pulse 1.15s cubic-bezier(0.4, 0, 0.2, 1) 0.7s 1 both;
+}
+@keyframes pw-card-soft-pulse {
+  0%, 100% { opacity: 1; box-shadow: var(--shadow-sm); transform: scale(1); }
+  50%      { opacity: 0.72; box-shadow: 0 0 0 6px rgba(49, 130, 246, 0.22); transform: scale(0.992); }
+}
+
 /* ---------- 내 임명 ---------- */
 .hero-card {
   position: relative; overflow: hidden;
