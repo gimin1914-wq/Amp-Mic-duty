@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.3.2';
+  var APP_VERSION = '2.3.3';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1810,7 +1810,12 @@
           '</div>' +
           list.map(function (a) {
           var summary = DUTY_KEYS.filter(function (k) { return a[k]; }).map(function (k) { return DUTY_META[k].shortLabel + ' ' + a[k]; }).join(' · ');
-          return '<details class="admin-assign" data-assign="' + esc(a.id) + '"><summary>' +
+          return '<div class="aa-swipe" data-assign="' + esc(a.id) + '">' +
+            '<div class="aa-swipe-actions" aria-hidden="true">' +
+              '<button type="button" class="aa-act aa-act-edit" data-action="admin-edit-assignment" data-id="' + esc(a.id) + '">수정</button>' +
+              '<button type="button" class="aa-act aa-act-del" data-action="admin-delete-assignment" data-id="' + esc(a.id) + '">삭제</button>' +
+            '</div>' +
+            '<details class="admin-assign" data-assign="' + esc(a.id) + '"><summary>' +
             '<span class="aa-date">' + esc(dateShort(a.date)) + ' ' + esc(a.startTime) + '</span>' +
             (a.isSpecialDay ? '<span class="pill pill-special">' + esc(a.note || '특별') + '</span>' : '') +
             '<span class="aa-sum">' + esc(summary || '배정 없음') + '</span></summary>' +
@@ -1826,7 +1831,7 @@
             '<div class="btn-row">' +
               '<button type="button" class="btn btn-sm btn-secondary" data-action="admin-edit-assignment" data-id="' + esc(a.id) + '">수정</button>' +
               '<button type="button" class="btn btn-sm btn-danger" data-action="admin-delete-assignment" data-id="' + esc(a.id) + '">삭제</button>' +
-            '</div></div></details>';
+            '</div></div></details></div>';
         }).join('') + '</div>';
       }
       html += '</section>';
@@ -2513,17 +2518,131 @@
     });
   }
 
-  function adminDeleteAssignment(id) {
+  function adminDeleteAssignment(id, skipConfirm) {
     var a = state.assignments.filter(function (x) { return x.id === id; })[0];
     if (!a) return Promise.resolve();
-    return confirmDialog({ title: '임명 삭제', message: dateLabel(a.date) + ' 임명을 삭제할까요?\n삭제하면 알림도 더 이상 발송되지 않습니다.', confirmLabel: '삭제', danger: true }).then(function (ok) {
-      if (!ok) return;
+    var run = function () {
       return store.deleteAssignment(id).then(function () { return reloadAssignments(); }).then(function () {
-        toast(dateLabel(id) + ' 임명을 삭제했습니다.');
+        toast(dateLabel(a.date) + ' 임명을 삭제했습니다.');
         render({ keepScroll: true });
       }).catch(function (e) { toast('삭제하지 못했습니다: ' + (e.message || e), 'err'); });
+    };
+    if (skipConfirm) return run();
+    return confirmDialog({ title: '임명 삭제', message: dateLabel(a.date) + ' 임명을 삭제할까요?\n삭제하면 알림도 더 이상 발송되지 않습니다.', confirmLabel: '삭제', danger: true }).then(function (ok) {
+      if (!ok) return;
+      return run();
     });
   }
+
+  /* v2.3.3: 관리자 임명표 행 좌측 스와이프(수정·삭제 노출 / 열린 상태에서 재스와이프 시 즉시 삭제) */
+  (function initAssignSwipe() {
+    var OPEN_W = 136;
+    var sw = null;
+    var suppressClickAt = 0;
+
+    function closeOtherSwipes(except) {
+      var list = document.querySelectorAll('.aa-swipe.is-open');
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] !== except) {
+          list[i].classList.remove('is-open', 'is-arming-delete');
+          var d = list[i].querySelector('.admin-assign');
+          if (d) d.style.transform = '';
+        }
+      }
+    }
+
+    document.addEventListener('touchstart', function (ev) {
+      if (!ev.touches || ev.touches.length !== 1) return;
+      var t = ev.target;
+      var row = t && t.closest ? t.closest('.aa-swipe') : null;
+      if (!row) { closeOtherSwipes(null); return; }
+      if (t.closest && t.closest('.aa-swipe-actions')) return;
+      var det = row.querySelector('.admin-assign');
+      if (!det || det.open) return;
+      closeOtherSwipes(row);
+      sw = {
+        row: row,
+        det: det,
+        id: row.getAttribute('data-assign'),
+        startX: ev.touches[0].clientX,
+        startY: ev.touches[0].clientY,
+        startOpen: row.classList.contains('is-open'),
+        locked: null,
+        dx: 0
+      };
+    }, { passive: true });
+
+    document.addEventListener('touchmove', function (ev) {
+      if (!sw || !ev.touches || ev.touches.length !== 1) return;
+      var dx = ev.touches[0].clientX - sw.startX;
+      var dy = ev.touches[0].clientY - sw.startY;
+      if (!sw.locked) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dx) > Math.abs(dy) * 1.15) {
+          sw.locked = 'x';
+          sw.row.classList.add('is-swiping');
+        } else {
+          sw.locked = 'y';
+          return;
+        }
+      }
+      if (sw.locked !== 'x') return;
+      if (ev.cancelable) ev.preventDefault();
+      sw.dx = dx;
+      var base = sw.startOpen ? -OPEN_W : 0;
+      var tx = base + dx;
+      if (tx > 0) tx = tx * 0.2;
+      if (tx < -260) tx = -260;
+      sw.det.style.transform = 'translateX(' + tx.toFixed(1) + 'px)';
+      var armDelete = (sw.startOpen && dx < -56) || (!sw.startOpen && dx < -195);
+      sw.row.classList.toggle('is-arming-delete', armDelete);
+    }, { passive: false });
+
+    function finishSwipe() {
+      if (!sw) return;
+      var cur = sw;
+      sw = null;
+      cur.row.classList.remove('is-swiping');
+      if (cur.locked !== 'x') return;
+      suppressClickAt = Date.now();
+      var armDelete = (cur.startOpen && cur.dx < -56) || (!cur.startOpen && cur.dx < -195);
+      if (armDelete && cur.id) {
+        cur.row.classList.remove('is-open');
+        cur.det.style.transform = 'translateX(-100%)';
+        try { if (navigator.vibrate) navigator.vibrate(14); } catch (e) {}
+        setTimeout(function () { adminDeleteAssignment(cur.id, true); }, 110);
+        return;
+      }
+      cur.row.classList.remove('is-arming-delete');
+      cur.det.style.transform = '';
+      if (cur.startOpen) {
+        if (cur.dx > 28) cur.row.classList.remove('is-open');
+        else cur.row.classList.add('is-open');
+      } else {
+        if (cur.dx < -44) cur.row.classList.add('is-open');
+        else cur.row.classList.remove('is-open');
+      }
+    }
+
+    document.addEventListener('touchend', finishSwipe, { passive: true });
+    document.addEventListener('touchcancel', finishSwipe, { passive: true });
+
+    document.addEventListener('click', function (ev) {
+      if (Date.now() - suppressClickAt < 350) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        return;
+      }
+      var t = ev.target;
+      if (t && t.closest && t.closest('.aa-swipe-actions')) return;
+      var openRow = t && t.closest ? t.closest('.aa-swipe.is-open') : null;
+      if (openRow) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openRow.classList.remove('is-open', 'is-arming-delete');
+      }
+    }, true);
+  })();
 
   // v1.6.2: 관리자 > 임명표 관리 — 한 달치 임명표를 통째로 삭제
   function adminDeleteMonth(ym) {

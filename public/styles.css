@@ -1112,7 +1112,32 @@ details.fold .fold-body { padding-bottom: 14px; }
 .am-chevron { width: 20px; height: 20px; flex: none; color: var(--text-muted); transition: transform 0.2s ease; }
 .admin-month.is-open .am-chevron { transform: rotate(180deg); }
 .admin-month-body { padding: 0 14px 6px; border-top: 1px solid var(--border); }
-.admin-month-body .admin-assign:last-child { border-bottom: 0; }
+.admin-month-body .aa-swipe:last-child { border-bottom: 0; }
+/* v2.3.3: 관리자 임명표 행 좌측 스와이프 액션 (iOS 메일 스타일) */
+.aa-swipe { position: relative; overflow: hidden; border-bottom: 1px solid var(--border); background: var(--surface); }
+.aa-swipe > .admin-assign {
+  position: relative; z-index: 2; border-bottom: 0; background: var(--surface);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); will-change: transform;
+}
+.aa-swipe.is-swiping > .admin-assign { transition: none; }
+.aa-swipe.is-open > .admin-assign { transform: translateX(-136px); }
+.aa-swipe-actions {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 1;
+  display: flex; align-items: stretch; width: 136px;
+}
+.aa-act {
+  flex: 1; border: 0; padding: 0; margin: 0; cursor: pointer;
+  color: #fff; font-family: inherit; font-size: 0.86rem; font-weight: 800;
+  display: inline-flex; align-items: center; justify-content: center;
+  touch-action: manipulation;
+}
+.aa-act-edit { background: #3182f6; }
+.aa-act-edit:active { background: #1b64da; }
+.aa-act-del { background: #f04452; }
+.aa-act-del:active { background: #d62d3d; }
+.aa-swipe.is-arming-delete .aa-swipe-actions { width: 100%; justify-content: flex-end; }
+.aa-swipe.is-arming-delete .aa-act-edit { display: none; }
+.aa-swipe.is-arming-delete .aa-act-del { flex: 1; justify-content: flex-end; padding-right: 22px; }
 /* v1.6.2: 펼친 달 안쪽 상단 — 이 달 전체 삭제 버튼 */
 .admin-month-tools { display: flex; justify-content: flex-end; padding: 10px 0 4px; }
 .admin-month-tools .btn { font-weight: 800; }
