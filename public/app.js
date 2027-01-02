@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.3.4';
+  var APP_VERSION = '2.3.5';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -2189,7 +2189,7 @@
 
   function enablePush() {
     var sup = pushSupport();
-    if (!sup.hasNotif) { toast('브라우저에서는 알림 기능을 사용할 수 없습니다. 홈 화면에 앱으로 추가해주세요.', 'err'); return Promise.resolve(); }
+    if (!sup.hasNotif) { toast('브라우저에서는 알림 기능을 사용할 수 없습니다.\n홈 화면에 앱으로 추가해주세요.', 'err'); return Promise.resolve(); }
     if (sup.perm === 'denied') { toast('알림이 차단되어 있습니다. 브라우저 설정에서 알림을 허용으로 바꿔 주세요.', 'err'); return Promise.resolve(); }
     var ask = (sup.perm === 'granted') ? Promise.resolve('granted') : Notification.requestPermission();
     return Promise.resolve(ask).then(function (perm) {
@@ -2209,7 +2209,7 @@
       console.warn('알림 켜기 실패', e);
       var msg = (e && e.message) || '';
       if (/unsupported-browser|not supported|unsupported/i.test(msg)) {
-        msg = '브라우저에서는 알림 기능을 사용할 수 없습니다. 홈 화면에 앱으로 추가해주세요.';
+        msg = '브라우저에서는 알림 기능을 사용할 수 없습니다.\n홈 화면에 앱으로 추가해주세요.';
       } else if (/token-subscribe|no-token|SenderId|registration-token/i.test(msg)) {
         msg = '알림 서버에 기기를 등록하지 못했습니다. firebase-config.js 의 vapidKey 와 인터넷 연결을 확인해 주세요.';
       } else if (/permission-blocked|permission/i.test(msg)) {
