@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.3.1';
+  var APP_VERSION = '2.3.2';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1717,56 +1717,73 @@
     html += '</div>';
 
     /* --- 2) 형제 사전 등록 --- */
+    var openSecs = state.adminOpenSections || (state.adminOpenSections = {});
     var missing = members.filter(function (n) { return !byName[n]; });
-    html += '<div class="card" id="admin-preregister">' +
-      '<div class="card-head"><div><h3 class="card-title">형제 사전 등록 · 승인</h3><p class="card-sub">임명표에 있는 이름을 한 번에 등록해 둘 수 있습니다. 임시 비밀번호로 바로 로그인할 수 있고, 로그인하면 비밀번호를 바꾸도록 안내됩니다.</p></div></div>' +
-      '<div class="inline-field"><label for="seed-pw">임시 비밀번호</label>' +
-        '<input class="input" id="seed-pw" type="text" inputmode="numeric" autocomplete="off" value="1914" aria-label="사전 승인 시 사용할 임시 비밀번호"></div>' +
-      '<button type="button" class="btn btn-primary btn-block" data-action="admin-preregister-all" id="btn-preregister-all"' + (missing.length ? '' : ' disabled') + '>' +
-        (missing.length ? '미등록 형제 ' + missing.length + '명 모두 사전 승인' : '임명표의 모든 형제가 이미 등록되어 있습니다') + '</button>' +
-      '<div style="margin-top:8px">' + members.map(function (n) {
-        var u = byName[n];
-        return '<div class="list-row"><div class="lr-main"><div class="lr-name">' + esc(n) + (u ? ' ' + userStatusPill(u) : ' <span class="pill pill-muted">미등록</span>') + (u && u.mustChangePassword ? ' <span class="pill pill-muted">임시 비번</span>' : '') + '</div></div>' +
-          (u ? '' : '<div class="lr-actions"><button type="button" class="btn btn-sm btn-ok" data-action="admin-preregister" data-name="' + esc(n) + '">사전 승인</button></div>') + '</div>';
-      }).join('') + '</div></div>';
+    var preregOpen = !!openSecs.preregister;
+    html += '<div class="card admin-sec' + (preregOpen ? ' is-open' : '') + '" id="admin-preregister">' +
+      '<button type="button" class="admin-sec-head" data-action="admin-toggle-section" data-section="preregister" aria-expanded="' + (preregOpen ? 'true' : 'false') + '">' +
+        '<div class="as-text"><h3 class="card-title">형제 사전 등록 · 승인</h3><p class="card-sub">임명표 이름 일괄 등록 · 미등록 ' + missing.length + '명</p></div>' +
+        '<span class="count-badge calm">' + members.length + '</span>' +
+        '<svg class="am-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>' +
+      '</button>';
+    if (preregOpen) {
+      html += '<div class="admin-sec-body">' +
+        '<div class="inline-field"><label for="seed-pw">임시 비밀번호</label>' +
+          '<input class="input" id="seed-pw" type="text" inputmode="numeric" autocomplete="off" value="1914" aria-label="사전 승인 시 사용할 임시 비밀번호"></div>' +
+        '<button type="button" class="btn btn-primary btn-block" data-action="admin-preregister-all" id="btn-preregister-all"' + (missing.length ? '' : ' disabled') + '>' +
+          (missing.length ? '미등록 형제 ' + missing.length + '명 모두 사전 승인' : '임명표의 모든 형제가 이미 등록되어 있습니다') + '</button>' +
+        '<div style="margin-top:8px">' + members.map(function (n) {
+          var u = byName[n];
+          return '<div class="list-row"><div class="lr-main"><div class="lr-name">' + esc(n) + (u ? ' ' + userStatusPill(u) : ' <span class="pill pill-muted">미등록</span>') + (u && u.mustChangePassword ? ' <span class="pill pill-muted">임시 비번</span>' : '') + '</div></div>' +
+            (u ? '' : '<div class="lr-actions"><button type="button" class="btn btn-sm btn-ok" data-action="admin-preregister" data-name="' + esc(n) + '">사전 승인</button></div>') + '</div>';
+        }).join('') + '</div></div>';
+    }
+    html += '</div>';
 
     /* --- 3) 등록된 사용자 --- */
     var registered = users.filter(function (u) { return u.status !== 'pending'; });
     var approvedAdmins = registered.filter(function (u) { return u.role === 'admin' && u.status === 'approved'; }).length;
-    html += '<div class="card" id="admin-users">' +
-      '<div class="card-head"><div><h3 class="card-title">등록된 사용자</h3><p class="card-sub">비밀번호 초기화·관리자 지정/해제·승인 취소·삭제를 할 수 있습니다.</p></div><span class="count-badge calm">' + registered.length + '</span></div>';
-    if (!registered.length) html += '<p class="muted small" style="margin:0">등록된 사용자가 없습니다.</p>';
-    html += registered.map(function (u) {
-      var isSelf = u.name === state.user.name;
-      var tokens = Array.isArray(u.fcmTokens) ? u.fcmTokens.length : (u.fcmCount || 0);
-      var sub = '가입 ' + fmtDateTime(u.createdAt) + (u.approvedAt ? ' · 승인 ' + fmtDateTime(u.approvedAt) : '') +
-        ' · ' + (MODE === 'firebase' ? ('알림 기기 ' + tokens + '대') : (u.localPush ? '알림 켜짐' : '알림 꺼짐'));
-      var actions = '';
-      if (isSelf) {
-        actions = '<span class="pill pill-admin">관리자 · 나</span>';
-      } else {
-        actions += '<button type="button" class="btn btn-sm btn-secondary" data-action="admin-reset-pw" data-name="' + esc(u.name) + '">비번 초기화</button>';
-        // v1.5.0: 관리자 지정·해제 — 승인된 사용자만. 본인 행에는 해제 버튼을 두지 않고,
-        //          승인된 관리자가 1명뿐이면 해제 버튼을 비활성화해 최소 1명 관리자를 유지한다.
-        if (u.status === 'approved') {
-          if (u.role === 'admin') {
-            actions += '<button type="button" class="btn btn-sm btn-secondary" data-action="admin-revoke-role" data-name="' + esc(u.name) + '"' + ((approvedAdmins <= 1) ? ' disabled aria-disabled="true" title="관리자는 최소 1명 이상 있어야 합니다"' : '') + '>관리자 해제</button>';
-          } else {
-            actions += '<button type="button" class="btn btn-sm btn-ok" data-action="admin-grant-role" data-name="' + esc(u.name) + '">관리자 지정</button>';
+    var usersOpen = !!openSecs.users;
+    html += '<div class="card admin-sec' + (usersOpen ? ' is-open' : '') + '" id="admin-users">' +
+      '<button type="button" class="admin-sec-head" data-action="admin-toggle-section" data-section="users" aria-expanded="' + (usersOpen ? 'true' : 'false') + '">' +
+        '<div class="as-text"><h3 class="card-title">등록된 사용자</h3><p class="card-sub">비밀번호 초기화·관리자 지정/해제·승인 취소·삭제</p></div>' +
+        '<span class="count-badge calm">' + registered.length + '</span>' +
+        '<svg class="am-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>' +
+      '</button>';
+    if (usersOpen) {
+      html += '<div class="admin-sec-body">';
+      if (!registered.length) html += '<p class="muted small" style="margin:0">등록된 사용자가 없습니다.</p>';
+      html += registered.map(function (u) {
+        var isSelf = u.name === state.user.name;
+        var tokens = Array.isArray(u.fcmTokens) ? u.fcmTokens.length : (u.fcmCount || 0);
+        var sub = '가입 ' + fmtDateTime(u.createdAt) + (u.approvedAt ? ' · 승인 ' + fmtDateTime(u.approvedAt) : '') +
+          ' · ' + (MODE === 'firebase' ? ('알림 기기 ' + tokens + '대') : (u.localPush ? '알림 켜짐' : '알림 꺼짐'));
+        var actions = '';
+        if (isSelf) {
+          actions = '<span class="pill pill-admin">관리자 · 나</span>';
+        } else {
+          actions += '<button type="button" class="btn btn-sm btn-secondary" data-action="admin-reset-pw" data-name="' + esc(u.name) + '">비번 초기화</button>';
+          if (u.status === 'approved') {
+            if (u.role === 'admin') {
+              actions += '<button type="button" class="btn btn-sm btn-secondary" data-action="admin-revoke-role" data-name="' + esc(u.name) + '"' + ((approvedAdmins <= 1) ? ' disabled aria-disabled="true" title="관리자는 최소 1명 이상 있어야 합니다"' : '') + '>관리자 해제</button>';
+            } else {
+              actions += '<button type="button" class="btn btn-sm btn-ok" data-action="admin-grant-role" data-name="' + esc(u.name) + '">관리자 지정</button>';
+            }
           }
+          if (u.status === 'approved') actions += '<button type="button" class="btn btn-sm btn-secondary" data-action="admin-revoke" data-name="' + esc(u.name) + '">승인 취소</button>';
+          if (u.status === 'rejected') actions += '<button type="button" class="btn btn-sm btn-ok" data-action="admin-approve" data-name="' + esc(u.name) + '">다시 승인</button>';
+          actions += '<button type="button" class="btn btn-sm btn-danger" data-action="admin-delete-user" data-name="' + esc(u.name) + '">삭제</button>';
         }
-        if (u.status === 'approved') actions += '<button type="button" class="btn btn-sm btn-secondary" data-action="admin-revoke" data-name="' + esc(u.name) + '">승인 취소</button>';
-        if (u.status === 'rejected') actions += '<button type="button" class="btn btn-sm btn-ok" data-action="admin-approve" data-name="' + esc(u.name) + '">다시 승인</button>';
-        actions += '<button type="button" class="btn btn-sm btn-danger" data-action="admin-delete-user" data-name="' + esc(u.name) + '">삭제</button>';
-      }
-      return '<div class="list-row' + (isSelf ? '' : ' has-actions') + '" data-user="' + esc(u.name) + '">' +
-        '<div class="lr-main"><div class="lr-name">' + esc(u.name) +
-          (u.role === 'admin' ? ' <span class="pill pill-admin">관리자</span>' : '') +
-          (u.status === 'rejected' ? ' <span class="pill pill-rejected">거절됨</span>' : '') +
-          (u.mustChangePassword ? ' <span class="pill pill-muted">임시 비번</span>' : '') +
-        '</div><div class="lr-sub">' + esc(sub) + '</div></div>' +
-        '<div class="lr-actions">' + actions + '</div></div>';
-    }).join('') + '</div>';
+        return '<div class="list-row' + (isSelf ? '' : ' has-actions') + '" data-user="' + esc(u.name) + '">' +
+          '<div class="lr-main"><div class="lr-name">' + esc(u.name) +
+            (u.role === 'admin' ? ' <span class="pill pill-admin">관리자</span>' : '') +
+            (u.status === 'rejected' ? ' <span class="pill pill-rejected">거절됨</span>' : '') +
+            (u.mustChangePassword ? ' <span class="pill pill-muted">임시 비번</span>' : '') +
+          '</div><div class="lr-sub">' + esc(sub) + '</div></div>' +
+          '<div class="lr-actions">' + actions + '</div></div>';
+      }).join('') + '</div>';
+    }
+    html += '</div>';
 
     /* --- 4) 임명표 관리 --- */
     var months = monthsOf(state.assignments);
@@ -1826,24 +1843,34 @@
       '<p class="note-line" style="margin:6px 0 0">사용 방법: 링크 공유 → 들어온 사람이 [신규 등록 요청]으로 이름·비밀번호 등록 → 위 <b>승인 대기</b>에서 [승인] → 그때부터 로그인해 홈 화면에 추가하고 알림을 켤 수 있습니다.</p>' +
     '</div>';
 
-    /* --- 6) 알림 발송 로그 (v1.6.2: 지민 님 본인에게만 표시) --- */
+    /* --- 6) 알림 발송 로그 (v1.6.2: 지민 님 본인에게만 표시, v2.3.2: 접기·펼치기) --- */
     if (isSuperAdmin()) {
-    html += '<div class="card" id="admin-logs">' +
-      '<div class="card-head"><div><h3 class="card-title">알림 발송 로그</h3><p class="card-sub">' + (MODE === 'firebase' ? 'GitHub Actions 발송기가 10분마다 기록합니다.' : '로컬 테스트 모드에서는 [테스트 알림 보내기] 기록만 남습니다.') + '</p></div>' +
-      '<button type="button" class="btn btn-sm btn-secondary" data-action="admin-refresh-logs">새로고침</button></div>';
-    if (!state.sentLogs || !state.sentLogs.length) {
-      html += '<p class="muted small" style="margin:0">' + (MODE === 'firebase' ? '아직 발송 기록이 없습니다. 첫 알림 시각이 지나면 여기에 기록됩니다.' : '아직 기록이 없습니다. [알림] 탭에서 테스트 알림을 보내 보세요.') + '</p>';
-    } else {
-      html += '<div class="table-wrap"><table class="log-table"><thead><tr><th>시각</th><th>대상</th><th>내용</th><th>결과</th></tr></thead><tbody>' +
-        state.sentLogs.slice(0, 25).map(function (log) {
-          var kindText = log.kind === 'test' ? '테스트' : ((log.date || '') + ' ' + (log.name || ''));
-          var what = log.kind === 'test' ? (log.title || '테스트 알림') : ((log.duties || '') + ' · ' + (log.types || ''));
-          var skipped = log.status === 'skipped';
-          var resText = skipped ? '건너뜀' : (log.ok ? '성공' : '실패');
-          var resCls = skipped ? '' : (log.ok ? 'ok' : 'fail');
-          return '<tr><td class="nowrap">' + esc(fmtDateTime(log.sentAtMs)) + '</td><td>' + esc(kindText) + '</td><td>' + esc(what) + (skipped && log.reason ? ' <span class="muted">(' + esc(log.reason) + ')</span>' : '') + '</td>' +
-            '<td class="' + resCls + '">' + resText + '</td></tr>';
-        }).join('') + '</tbody></table></div>';
+    var logsOpen = !!openSecs.logs;
+    var logsCount = (state.sentLogs && state.sentLogs.length) || 0;
+    html += '<div class="card admin-sec' + (logsOpen ? ' is-open' : '') + '" id="admin-logs">' +
+      '<button type="button" class="admin-sec-head" data-action="admin-toggle-section" data-section="logs" aria-expanded="' + (logsOpen ? 'true' : 'false') + '">' +
+        '<div class="as-text"><h3 class="card-title">알림 발송 로그</h3><p class="card-sub">' + (MODE === 'firebase' ? 'GitHub Actions 발송기 기록' : '로컬 테스트 알림 기록') + '</p></div>' +
+        '<span class="count-badge calm">' + logsCount + '</span>' +
+        '<svg class="am-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>' +
+      '</button>';
+    if (logsOpen) {
+      html += '<div class="admin-sec-body">' +
+        '<div class="admin-sec-tools"><button type="button" class="btn btn-sm btn-secondary" data-action="admin-refresh-logs">새로고침</button></div>';
+      if (!logsCount) {
+        html += '<p class="muted small" style="margin:0">' + (MODE === 'firebase' ? '아직 발송 기록이 없습니다. 첫 알림 시각이 지나면 여기에 기록됩니다.' : '아직 기록이 없습니다. [알림] 탭에서 테스트 알림을 보내 보세요.') + '</p>';
+      } else {
+        html += '<div class="table-wrap"><table class="log-table"><thead><tr><th>시각</th><th>대상</th><th>내용</th><th>결과</th></tr></thead><tbody>' +
+          state.sentLogs.slice(0, 25).map(function (log) {
+            var kindText = log.kind === 'test' ? '테스트' : ((log.date || '') + ' ' + (log.name || ''));
+            var what = log.kind === 'test' ? (log.title || '테스트 알림') : ((log.duties || '') + ' · ' + (log.types || ''));
+            var skipped = log.status === 'skipped';
+            var resText = skipped ? '건너뜀' : (log.ok ? '성공' : '실패');
+            var resCls = skipped ? '' : (log.ok ? 'ok' : 'fail');
+            return '<tr><td class="nowrap">' + esc(fmtDateTime(log.sentAtMs)) + '</td><td>' + esc(kindText) + '</td><td>' + esc(what) + (skipped && log.reason ? ' <span class="muted">(' + esc(log.reason) + ')</span>' : '') + '</td>' +
+              '<td class="' + resCls + '">' + resText + '</td></tr>';
+          }).join('') + '</tbody></table></div>';
+      }
+      html += '</div>';
     }
     html += '</div>';
     }
@@ -3195,6 +3222,15 @@
     if (action === 'table-month') {
       state.tableMonth = el.getAttribute('data-month');
       render();
+      return;
+    }
+    if (action === 'admin-toggle-section') {
+      var sec = el.getAttribute('data-section');
+      if (sec) {
+        if (!state.adminOpenSections) state.adminOpenSections = {};
+        state.adminOpenSections[sec] = !state.adminOpenSections[sec];
+        render({ keepScroll: true });
+      }
       return;
     }
     if (action === 'admin-toggle-month') {

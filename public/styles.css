@@ -1044,8 +1044,23 @@ details.fold .fold-body { padding-bottom: 14px; }
 .theme-seg-btn:focus-visible { outline: 3px solid var(--primary); outline: 3px solid color-mix(in srgb, var(--primary) 45%, transparent); outline-offset: 2px; }
 
 /* ---------- 관리자 ---------- */
-.count-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; font-size: 0.74rem; font-weight: 800; background: var(--danger-fill); color: #fff; }
+.count-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; flex-shrink: 0; white-space: nowrap; line-height: 1; min-width: 24px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 800; background: var(--danger-fill); color: #fff; }
 .count-badge.calm { background: var(--surface-3); color: var(--text-muted); }
+
+/* v2.3.2: 관리자 카드 접기·펼치기 (사전 등록 · 등록된 사용자 · 알림 발송 로그) */
+.admin-sec { padding: 0; overflow: hidden; }
+.admin-sec-head {
+  width: 100%; display: flex; align-items: center; gap: 10px;
+  padding: 16px 18px; border: 0; background: transparent;
+  text-align: left; font-family: inherit; color: var(--text); cursor: pointer;
+  touch-action: manipulation;
+}
+.admin-sec-head:active { background: var(--surface-3); }
+.admin-sec-head .as-text { flex: 1; min-width: 0; }
+.admin-sec-head .card-sub { margin-top: 3px; }
+.admin-sec.is-open .am-chevron { transform: rotate(180deg); }
+.admin-sec-body { padding: 0 18px 16px; border-top: 1px solid var(--border); padding-top: 14px; }
+.admin-sec-tools { display: flex; justify-content: flex-end; margin-bottom: 10px; }
 
 .list-row {
   display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--border);
