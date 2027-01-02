@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.3.0';
+  var APP_VERSION = '2.3.1';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -1022,7 +1022,7 @@
           '<div class="brand-text"><div class="brand-title">앰프•마이크 임명</div>' +
           '<div class="brand-sub">2027 · 오디오·비디오 · 이동 마이크</div></div></div>' +
         '<div class="topbar-right">' + modeBadgeHtml() +
-          '<span class="user-pill" title="로그인한 이름">' + esc(state.user.name) + '</span>' +
+          '<button type="button" class="user-pill" data-action="go-my-account" title="내 계정으로 이동">' + esc(state.user.name) + '</button>' +
         '</div>' +
       '</div></header>';
   }
@@ -3154,6 +3154,16 @@
     }
     var action = el.getAttribute('data-action');
     if (action === 'go-notify-coach') { setTab('notify'); return; }
+    if (action === 'go-my-account') {
+      try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+      var isAdm = state.user && state.user.role === 'admin';
+      setTab(isAdm ? 'admin' : 'account');
+      setTimeout(function () {
+        var elTarget = isAdm ? document.getElementById('admin-account') : document.getElementById('account-profile');
+        if (elTarget) { try { elTarget.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }
+      }, 60);
+      return;
+    }
     if (action === 'tab') {
       if (state._lastTouchTabAt && Date.now() - state._lastTouchTabAt < 400) return;
       var wantPwPulse = el.getAttribute('data-focus-pw') === '1';
