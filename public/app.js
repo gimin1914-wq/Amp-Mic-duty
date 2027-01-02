@@ -11,7 +11,7 @@
   /* =========================================================================
    * 0. 도우미
    * ========================================================================= */
-  var APP_VERSION = '2.2.3';
+  var APP_VERSION = '2.2.4';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var DEMO_KEY = 'cda_demo_store_v2';
   var SESSION_KEY = 'cda_session_v1';
@@ -2036,9 +2036,9 @@
       localStorage.setItem(key, '1');
     } catch (e) {}
     openModal(
-      '<div class="modal-head"><h3 class="modal-title">사전 승인된 계정입니다</h3>' +
-      '<button type="button" class="modal-close" data-action="modal-cancel" aria-label="닫기">✕</button></div>' +
-      '<p class="modal-msg">관리자가 미리 승인한 계정이라 바로 로그인되었습니다. 비밀번호는 암호화되어 저장되며, 승인된 형제분들만 이용할 수 있습니다.</p>' +
+      '<div class="modal-head" style="justify-content:center;position:relative"><h3 class="modal-title" style="text-align:center;width:100%">로그인 성공</h3>' +
+      '<button type="button" class="modal-close" data-action="modal-cancel" aria-label="닫기" style="position:absolute;right:0;top:50%;transform:translateY(-50%)">✕</button></div>' +
+      '<p class="modal-msg" style="text-align:center">관리자가 미리 승인한 계정입니다.<br>비밀번호는 암호화되어 저장됩니다.</p>' +
       '<div class="modal-actions">' +
         '<button type="button" class="btn btn-primary" data-action="modal-cancel" style="flex:1">확인</button>' +
       '</div>'
